@@ -11,7 +11,7 @@ botón, mandos…) directamente en la barra de tareas de Windows: el icono del d
 **Bluetooth y 2,4 GHz, en un solo lugar.** Windows solo muestra la batería de algunos dispositivos Bluetooth, y los
 receptores USB de 2,4 GHz (dongles) no tienen un estándar de batería común: cada marca usa su propio protocolo, que
 normalmente solo lee su propia app. BatTray lee los dos: dispositivos Bluetooth y receptores de 2,4 GHz de más de 70
-protocolos y marcas, sin instalar el software del fabricante.
+protocolos y marcas, sin instalar el software del fabricante. ¿Falta tu dispositivo? [Cuéntanoslo](#tu-dispositivo-no-aparece).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase-dark.png" />
@@ -91,6 +91,24 @@ propio protocolo.
 
 No soportados (necesitan comandos que no son de solo lectura, así que BatTray no los envía): Logitech G435, Razer
 BlackShark V2 Pro 2023 / V3 / Barracuda, Turtle Beach Stealth 700 Gen 3, Poly BT600, RAWM, teclados PMO / WOBKEY.
+
+### ¿Tu dispositivo no aparece?
+La mayoría de los dispositivos nuevos se pueden añadir a partir de un informe de diagnóstico: incluye los
+identificadores USB y la estructura HID del receptor, que es lo necesario para añadir su protocolo.
+
+1. Conecta el receptor y enciende el dispositivo (mueve el ratón o pulsa una tecla para que no esté dormido).
+2. Clic derecho en BatTray → **Informar de un problema…** (o *Ajustes → Guardar informe de diagnóstico…*). BatTray
+   guarda el informe, lo muestra en el Explorador y abre una incidencia de GitHub ya rellenada.
+3. Escribe la **marca y el modelo** del dispositivo, y qué muestra BatTray (nada, "sin datos de batería" o un nivel
+   incorrecto).
+4. Arrastra el informe a la incidencia y envíala. **¿No tienes cuenta de GitHub?** Envíalo por correo a
+   [koratsolutions@gmail.com](mailto:koratsolutions@gmail.com?subject=BatTray%20dispositivo).
+5. Mientras tanto puedes seguir viendo su batería: en el menú, dentro de **2,4 GHz**, **fija el nivel a mano** o
+   **estímalo por tiempo de uso**.
+
+Cuando se añade el soporte, llega en la siguiente versión (BatTray la ofrece como actualización con un clic). Algunos
+receptores nunca envían la batería al PC; con esos solo se puede usar un nivel fijo o estimado. El informe contiene
+nombres de dispositivos, modelos e identificadores USB, nada personal; puedes revisarlo antes de enviarlo.
 
 ### Confirmados por usuarios
 Dispositivos que alguien ha comprobado con BatTray. **¿El tuyo funciona?**

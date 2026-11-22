@@ -11,7 +11,7 @@ the Windows taskbar: the device icon next to its percentage.
 **Bluetooth and 2.4 GHz, in one place.** Windows only shows the battery of some Bluetooth devices, and 2.4 GHz
 USB receivers (dongles) have no common battery standard: every brand uses its own protocol, usually only readable
 by its own app. BatTray reads both: Bluetooth devices, and 2.4 GHz receivers from more than 70 protocols and brands,
-with no vendor software needed.
+with no vendor software needed. Device missing? [Tell us](#your-device-is-not-supported).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase-dark.png" />
@@ -88,6 +88,23 @@ Unlike Bluetooth, 2.4 GHz dongles have no common battery standard: every vendor 
 
 Not supported (they need commands that are not read-only, so BatTray does not send them): Logitech G435, Razer
 BlackShark V2 Pro 2023 / V3 / Barracuda, Turtle Beach Stealth 700 Gen 3, Poly BT600, RAWM, PMO / WOBKEY keyboards.
+
+### Your device is not supported?
+Most new devices can be added from a diagnostics report: it lists the receiver's USB ids and HID layout, which is
+what's needed to add its protocol.
+
+1. Plug in the receiver and turn the device on (move the mouse or press a key so it isn't asleep).
+2. Right-click BatTray → **Report a problem…** (or *Settings → Save diagnostics report…*). BatTray saves the report,
+   shows it in File Explorer and opens a pre-filled GitHub issue.
+3. Write the device's **brand and model**, and what BatTray shows (nothing, "no battery data" or a wrong level).
+4. Drag the report into the issue and submit it. **No GitHub account?** Email it to
+   [koratsolutions@gmail.com](mailto:koratsolutions@gmail.com?subject=BatTray%20device) instead.
+5. Meanwhile, you can still see its battery: under **2.4 GHz** in the menu, **set the level manually** or
+   **estimate it from usage**.
+
+When support is added, it comes in the next version (BatTray offers it as a one-click update). Some receivers never
+send their battery to the PC; those can only use a manual or estimated level. The report contains device names,
+models and USB ids, nothing personal — check it before sending if you like.
 
 ### Confirmed by users
 Devices that people have checked with BatTray. **Does yours work?** [Tell us](https://github.com/koratsolutions-code/BatTray/issues/new?template=device-works.yml)
