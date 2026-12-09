@@ -163,7 +163,7 @@ conexión: **Bluetooth**, **2,4 GHz (receptor USB)** y **Mandos**.
 - **Ajustes…**: ver abajo.
 - **Informar de un problema…**: guarda un informe de diagnóstico, lo muestra en el Explorador y abre una incidencia
   de GitHub ya rellenada.
-- **Guía de usuario** y **Acerca de BatTray**.
+- **Guía de usuario** y **Acerca de BatTray** (versión, licencia y enlaces a [koratsolutions.dev](https://koratsolutions.dev), nuestro correo de contacto y las redes sociales de Korat Solutions).
 
 ## Ajustes
 Tres pestañas; los cambios se aplican al momento.

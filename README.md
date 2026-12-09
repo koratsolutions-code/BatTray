@@ -152,7 +152,7 @@ Right-click the widget or the BatTray icon in the notification area. Devices are
   GitHub releases, checks that its size and SHA-256 match what GitHub published, and installs it.
 - **Settings…**: see below.
 - **Report a problem…**: saves a diagnostics report, shows it in File Explorer and opens a pre-filled GitHub issue.
-- **User guide** and **About BatTray**.
+- **User guide** and **About BatTray** (version, licence, and links to [koratsolutions.dev](https://koratsolutions.dev), our contact email and Korat Solutions' social networks).
 
 ## Settings
 Three tabs; changes apply at once.
