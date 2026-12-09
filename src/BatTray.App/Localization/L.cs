@@ -100,6 +100,9 @@ public static class L
     public static string WebsiteAndSource => T("Website and source code", "Web y código fuente");
     public static string License => T("MIT License", "Licencia MIT");
     public static string MadeBy => T("Made by", "Hecho por");
+    public static string KoratWebsite => T("More apps at koratsolutions.dev", "Más apps en koratsolutions.dev");
+    public static string ContactEmailLabel => T("Contact: koratsolutions@gmail.com", "Contacto: koratsolutions@gmail.com");
+    public static string FollowUs => T("Follow us", "Síguenos");
 
     // ---------- Estimate / level dialogs ----------
     public static string EstimateTitle => T("Estimate battery from usage", "Estimar batería por tiempo de uso");

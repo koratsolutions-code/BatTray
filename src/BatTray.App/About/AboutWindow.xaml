@@ -35,6 +35,21 @@
             </TextBlock>
         </StackPanel>
 
+        <!-- Korat Solutions: landing, contact and socials -->
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource App.Border}" Margin="28,0,28,0" Padding="0,16,0,0">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,6">
+                    <Hyperlink x:Name="KoratSiteLink" Click="OnWebsiteClick"><Run Text="{x:Static loc:L.KoratWebsite}" /></Hyperlink>
+                </TextBlock>
+                <TextBlock Margin="0,0,0,10">
+                    <Hyperlink x:Name="ContactLink" Click="OnEmailClick"><Run Text="{x:Static loc:L.ContactEmailLabel}" /></Hyperlink>
+                </TextBlock>
+                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource App.Muted}">
+                    <Run Text="{x:Static loc:L.FollowUs}" /><Run Text=":  " /><Hyperlink Tag="https://www.instagram.com/koratsolutions" Click="OnSocialClick">Instagram</Hyperlink><Run Text="   ·   " /><Hyperlink Tag="https://www.linkedin.com/in/korat-solutions-882b57410/" Click="OnSocialClick">LinkedIn</Hyperlink><Run Text="   ·   " /><Hyperlink Tag="https://x.com/koratsolutions" Click="OnSocialClick">X</Hyperlink><Run Text="   ·   " /><Hyperlink Tag="https://www.youtube.com/@koratsolutions" Click="OnSocialClick">YouTube</Hyperlink><Run Text="   ·   " /><Hyperlink Tag="https://www.tiktok.com/@koratsolutions" Click="OnSocialClick">TikTok</Hyperlink>
+                </TextBlock>
+            </StackPanel>
+        </Border>
+
         <!-- Maker -->
         <Border Style="{StaticResource DialogFooter}" Padding="28,18">
             <DockPanel>

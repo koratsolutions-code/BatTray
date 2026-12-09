@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Documents;
 using BatTray.App.Diagnostics;
 using BatTray.App.Localization;
 using BatTray.App.Theme;
@@ -12,6 +13,8 @@ namespace BatTray.App.About;
 public partial class AboutWindow : Window
 {
     public const string RepositoryUrl = "https://github.com/koratsolutions-code/BatTray";
+    public const string WebsiteUrl = "https://koratsolutions.dev";
+    public const string ContactEmail = "koratsolutions@gmail.com";
 
     private static AboutWindow? _open;
 
@@ -46,6 +49,16 @@ public partial class AboutWindow : Window
     }
 
     private void OnRepositoryClick(object sender, RoutedEventArgs e) => Open(RepositoryUrl);
+
+    private void OnWebsiteClick(object sender, RoutedEventArgs e) => Open(WebsiteUrl);
+
+    private void OnEmailClick(object sender, RoutedEventArgs e) => Open($"mailto:{ContactEmail}");
+
+    private void OnSocialClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Hyperlink { Tag: string url } && !string.IsNullOrWhiteSpace(url))
+            Open(url);
+    }
 
     private void OnGuideClick(object sender, RoutedEventArgs e) => OpenUserGuide();
 
