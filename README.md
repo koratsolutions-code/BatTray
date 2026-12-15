@@ -60,7 +60,7 @@ with no vendor software needed. Device missing? [Tell us](#your-device-is-not-su
 *Settings › Apps*; the uninstaller also removes the start-with-Windows entry.
 
 The installer includes a **user guide** (Start menu → *BatTray User Guide*, or *User guide* in BatTray's menu).
-If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**: the installer is not code-signed yet.
+If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**: the installer is not code-signed yet (see the [code signing policy](#code-signing-policy)).
 
 ## Supported devices
 More than 70 protocols covering hundreds of models. Most of the 2.4 GHz protocols are implemented from public protocol
@@ -192,6 +192,24 @@ Both are shown with a `~` (for example `~62%`). Each device's submenu has **Set 
 An estimate is an approximation: the real battery depends on volume, lighting and the battery's age.
 Estimates are stored in `%AppData%\KoratSolutions\BatTray\estimates.json`.
 
+
+## Code signing policy
+Installers are built from this repository's source by the [Build workflow](.github/workflows/build.yml) on
+GitHub Actions. Code signing is being set up with SignPath Foundation; until it is approved, the installer is
+unsigned.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+- Committers and reviewers: [Korat Solutions](https://github.com/koratsolutions-code)
+- Approvers: [Korat Solutions](https://github.com/koratsolutions-code)
+
+Every change from outside the team (pull requests) is reviewed before it is merged, and every signed release is
+approved by hand.
+
+**Privacy:** this program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it. The only exception is the optional update check:
+an anonymous request to GitHub for the latest version number, which you can turn off in Settings. Downloading an
+update and *Report a problem…* only happen when you choose them.
 
 ## License
 [MIT](LICENSE) © 2026 Korat Solutions.

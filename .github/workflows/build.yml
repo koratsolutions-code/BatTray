@@ -1,0 +1,59 @@
+# Builds BatTray from source on every push and pull request: runs the tests, then builds the MSI
+# with tools/build-installer.ps1 and keeps it as a workflow artifact. Release installers come from
+# this workflow so the code signing service can verify that each signed file was built from this repository.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*', 'V*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET (version from global.json)
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run tests
+        shell: pwsh
+        run: dotnet test tests/BatTray.Tests/BatTray.Tests.csproj -c Release
+
+      - name: Build installer
+        shell: pwsh
+        run: ./tools/build-installer.ps1
+
+      - name: Show installer SHA-256
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts -Filter 'BatTray-Setup-*.msi' | ForEach-Object {
+            "$($_.Name)  $($_.Length) bytes  SHA-256 $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BatTray-Setup-unsigned
+          path: artifacts/BatTray-Setup-*.msi
+          if-no-files-found: error
+          retention-days: 30

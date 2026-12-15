@@ -62,7 +62,7 @@ en `%LocalAppData%\Programs\BatTray`, crea un acceso en el menú Inicio y arranc
 
 El instalador incluye una **guía de usuario** (menú Inicio → *BatTray User Guide*, o *User guide* en el menú de
 BatTray). Si Windows muestra *"Windows protegió su PC"*, pulsa **Más información → Ejecutar de todas formas**:
-el instalador aún no está firmado digitalmente.
+el instalador aún no está firmado digitalmente (ver la [política de firma de código](#code-signing-policy-política-de-firma-de-código)).
 
 ## Dispositivos soportados
 Más de 70 protocolos que cubren cientos de modelos. La mayoría de los protocolos de 2,4 GHz se han implementado a partir de
@@ -203,6 +203,25 @@ Ambos se muestran con `~` (por ejemplo `~62%`). El submenú de cada dispositivo 
 La estimación es una aproximación: la batería real depende del volumen, las luces y la edad de la batería.
 Las estimaciones se guardan en `%AppData%\KoratSolutions\BatTray\estimates.json`.
 
+
+## Code signing policy (política de firma de código)
+Los instaladores se compilan desde el código de este repositorio con el [workflow Build](.github/workflows/build.yml)
+de GitHub Actions. La firma de código se está tramitando con SignPath Foundation; hasta que la aprueben, el
+instalador no está firmado.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+(firma de código gratuita de SignPath.io, certificado de SignPath Foundation).
+
+- Autores y revisores: [Korat Solutions](https://github.com/koratsolutions-code)
+- Aprobadores: [Korat Solutions](https://github.com/koratsolutions-code)
+
+Todo cambio de fuera del equipo (pull requests) se revisa antes de integrarlo, y cada release firmada se aprueba a
+mano.
+
+**Privacidad:** este programa no transfiere información a otros sistemas en red salvo que lo pida expresamente el
+usuario o la persona que lo instala o lo usa. La única excepción es la comprobación opcional de actualizaciones:
+una consulta anónima a GitHub del número de la última versión, que se desactiva en Ajustes. La descarga de una
+actualización e *Informar de un problema…* solo ocurren cuando tú lo eliges.
 
 ## Licencia
 [MIT](LICENSE) © 2026 Korat Solutions.
