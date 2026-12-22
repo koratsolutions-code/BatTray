@@ -341,7 +341,8 @@ public class KeyboardProtocolTests
     {
         var protocol = new MchoseHeadsetProtocol();
         Assert.True(protocol.CanHandle(Receiver(Collection(0x3837, 0x6011, 0xFF07, 0x0222, 64, 64))));
-        Assert.False(protocol.CanHandle(Receiver(Collection(0x3837, 0x6013, 0xFF07, 0x0222, 64, 64)))); // R9: untested
+        Assert.True(protocol.CanHandle(Receiver(Collection(0x3837, 0x6013, 0xFF07, 0x0222, 64, 64)))); // R9
+        Assert.False(protocol.CanHandle(Receiver(Collection(0x3837, 0x6012, 0xFF07, 0x0222, 64, 64))));
     }
 
     // ---------- MCHOSE A5 (VID 2023) ----------

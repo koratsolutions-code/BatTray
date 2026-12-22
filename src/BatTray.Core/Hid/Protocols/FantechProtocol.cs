@@ -3,7 +3,8 @@ using BatTray.Core.Models;
 namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
-/// Fantech Helios Go XD5 (cable 25A7:FA7B, dongle 25A7:FA7C) and Redragon Invader Pro (dongle 25A7:FA7E).
+/// Fantech Helios Go XD5 (cable 25A7:FA7B, dongle 25A7:FA7C) and Redragon Invader Pro (dongle 25A7:FA7E,
+/// cable 25A7:FAB0).
 /// </summary>
 /// <remarks>
 /// <para>Areson / Sino Wealth firmware with a 17-byte feature report 0x08: <c>[08][cmd][0 × 14][checksum]</c>, the
@@ -20,6 +21,7 @@ public sealed class FantechProtocol : IHidBatteryProtocol
     private const ushort Wired = 0xFA7B;
     private const ushort Dongle = 0xFA7C;
     private const ushort RedragonDongle = 0xFA7E;
+    private const ushort RedragonCable = 0xFAB0;
     private const int FrameLength = GetPowerProtocol.FrameLength;
     private const byte ReportId = 0x08;
     private const byte BatteryCommand = 0x04;
@@ -27,7 +29,7 @@ public sealed class FantechProtocol : IHidBatteryProtocol
     public string Name => "Fantech (Areson)";
 
     public bool CanHandle(HidReceiver receiver) =>
-        receiver.VendorId == VendorId && receiver.ProductId is Wired or Dongle or RedragonDongle &&
+        receiver.VendorId == VendorId && receiver.ProductId is Wired or Dongle or RedragonDongle or RedragonCable &&
         FindFeatureCollection(receiver) is not null;
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
@@ -35,7 +37,7 @@ public sealed class FantechProtocol : IHidBatteryProtocol
         if (FindFeatureCollection(receiver) is not { } featureCollection)
             return [];
 
-        var tens = receiver.ProductId == RedragonDongle;
+        var tens = receiver.ProductId is RedragonDongle or RedragonCable;
         var readers = new List<HidConnection>();
         try
         {
@@ -101,7 +103,8 @@ public sealed class FantechProtocol : IHidBatteryProtocol
     /// </summary>
     public static Candidate? ParseReply(ReadOnlySpan<byte> frame, bool tens)
     {
-        if (frame.Length < 8 || frame[0] is not (ReportId or 0x00) || frame[1] != BatteryCommand)
+        // Areson receivers answer with input report 09; the feature report read back keeps id 08.
+        if (frame.Length < 8 || frame[0] is not (ReportId or 0x09 or 0x00) || frame[1] != BatteryCommand)
             return null;
         int level = frame[6];
         if (frame[7] > 1 || level < 1 || level > (tens ? 10 : 100))

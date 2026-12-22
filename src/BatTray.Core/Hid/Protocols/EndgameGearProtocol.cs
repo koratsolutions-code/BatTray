@@ -4,7 +4,7 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Endgame Gear wireless mice: the 4K family (OP1w 4k, XM2w 4k, v1 and v2) on the shared 4K dongle (3367:1970), and
-/// the XM2we on its original receiver (3367:1961).
+/// the XM2we / OP1we on their original receiver (3367:1961) or USB cable (3367:1960).
 /// </summary>
 /// <remarks>
 /// <para><b>4K dongle</b>: vendor collection 0xFF01/0x0002, 64-byte feature report 0xA1 without checksum:
@@ -19,7 +19,7 @@ namespace BatTray.Core.Hid.Protocols;
 /// feature report 0x08 <c>08 [op] 00 … [checksum]</c> (all 17 bytes sum to 0x55) on 0xFF02/0x0002, reply as input
 /// report 0x09 on 0xFF01/0x0000: <c>09 [op] 00 00 00 [size] [payload…]</c>. Op 0x04 = battery
 /// (payload: percent 0–100, charging 0/1), op 0x03 = radio link (payload: 1 = mouse linked). Unlike the Areson
-/// mice, the percent is not in tens. Sources: github.com/okms/xm2we-linux (PROTOCOL.md) and
+/// mice, the percent is not in tens. On the cable there is no link to ask about. Sources: github.com/okms/xm2we-linux (PROTOCOL.md) and
 /// github.com/HeyOkay/HaloBattery (MIT, verified on hardware).</para>
 /// Cross-checked with BatteryHub's notes.
 /// </remarks>
@@ -28,6 +28,8 @@ public sealed class EndgameGearProtocol : IHidBatteryProtocol
     public const ushort VendorId = 0x3367;
     public const ushort Dongle4K = 0x1970;
     public const ushort XM2weReceiver = 0x1961;
+    public const ushort XM2weCable = 0x1960;
+    private const string WeName = "Endgame Gear XM2we / OP1we";
 
     public const byte FeatureReportId = 0xA1;
     public const byte CommandBattery = 0xB4;
@@ -50,7 +52,7 @@ public sealed class EndgameGearProtocol : IHidBatteryProtocol
         receiver.VendorId == VendorId && receiver.ProductId switch
         {
             Dongle4K => Find4KCollection(receiver) is not null,
-            XM2weReceiver => FindWeCollections(receiver) is not null,
+            XM2weReceiver or XM2weCable => FindWeCollections(receiver) is not null,
             _ => false,
         };
 
@@ -60,8 +62,8 @@ public sealed class EndgameGearProtocol : IHidBatteryProtocol
             return [];
         if (receiver.ProductId == Dongle4K && Find4KCollection(receiver) is { } collection)
             return await Read4KAsync(collection, cancellationToken);
-        if (receiver.ProductId == XM2weReceiver && FindWeCollections(receiver) is { } we)
-            return await ReadWeAsync(we.Request, we.Reply, cancellationToken);
+        if (receiver.ProductId is XM2weReceiver or XM2weCable && FindWeCollections(receiver) is { } we)
+            return await ReadWeAsync(we.Request, we.Reply, receiver.ProductId == XM2weCable, cancellationToken);
         return [];
     }
 
@@ -143,7 +145,7 @@ public sealed class EndgameGearProtocol : IHidBatteryProtocol
 
     // ---- XM2we receiver ----
 
-    private static async Task<IReadOnlyList<HidBatteryReading>> ReadWeAsync(HidCollectionInfo request, HidCollectionInfo replyCollection, CancellationToken ct)
+    private static async Task<IReadOnlyList<HidBatteryReading>> ReadWeAsync(HidCollectionInfo request, HidCollectionInfo replyCollection, bool cable, CancellationToken ct)
     {
         using var feature = HidConnection.OpenForFeatures(request);
         using var reply = HidConnection.OpenForReports(replyCollection);
@@ -154,13 +156,17 @@ public sealed class EndgameGearProtocol : IHidBatteryProtocol
         var battery = await QueryWeAsync(feature, reply, WeOpBattery, request.FeatureLength, ct);
         if (battery is null || battery.Length < 1 || battery[0] > 100)
             return [];
-        var link = await QueryWeAsync(feature, reply, WeOpLink, request.FeatureLength, ct);
-
         var charging = battery.Length > 1 && battery[1] == 1;
+        if (battery[0] == 0 && !charging)
+            return []; // the receiver answering for a mouse that is off
+        if (cable)
+            return [new HidBatteryReading(battery[0], charging, WeName, DeviceKind.Mouse)];
+
+        var link = await QueryWeAsync(feature, reply, WeOpLink, request.FeatureLength, ct);
         var linked = link is { Length: > 0 } && link[0] == 1;
         return charging || linked
-            ? [new HidBatteryReading(battery[0], charging, "Endgame Gear XM2we", DeviceKind.Mouse)]
-            : [new HidBatteryReading(null, Name: "Endgame Gear XM2we", Kind: DeviceKind.Mouse)]; // mouse not linked
+            ? [new HidBatteryReading(battery[0], charging, WeName, DeviceKind.Mouse)]
+            : [new HidBatteryReading(null, Name: WeName, Kind: DeviceKind.Mouse)]; // mouse not linked
     }
 
     private static async Task<byte[]?> QueryWeAsync(HidConnection feature, HidConnection reply, byte op, int featureLength, CancellationToken ct)

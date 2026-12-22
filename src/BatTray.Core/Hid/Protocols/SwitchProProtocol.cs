@@ -4,7 +4,8 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Nintendo Switch Pro Controller and compatible pads that enumerate as one (057E:2009), e.g. the GameSir
-/// Tarantula Pro on its 2.4 GHz receiver in Switch mode.
+/// Tarantula Pro on its 2.4 GHz receiver in Switch mode. Also Nintendo's SNES (2017), Nintendo 64 (2019) and SEGA
+/// Genesis / Mega Drive (201E) controllers, which push the same report.
 /// </summary>
 /// <remarks>
 /// Nothing is sent. The full input report 0x30 carries the battery in its third byte: the top three bits are a
@@ -15,7 +16,7 @@ namespace BatTray.Core.Hid.Protocols;
 public sealed class SwitchProProtocol : IHidBatteryProtocol
 {
     public const ushort VendorId = 0x057E;
-    public const ushort ProductId = 0x2009;
+    private static readonly HashSet<ushort> Products = [0x2009, 0x2017, 0x2019, 0x201E];
     public const byte FullReportId = 0x30;
     private const int MinReportLength = 13;
 
@@ -24,7 +25,7 @@ public sealed class SwitchProProtocol : IHidBatteryProtocol
     public string Name => "Switch Pro";
 
     public bool CanHandle(HidReceiver receiver) =>
-        receiver.VendorId == VendorId && receiver.ProductId == ProductId && FindGamepad(receiver) is not null;
+        receiver.VendorId == VendorId && Products.Contains(receiver.ProductId) && FindGamepad(receiver) is not null;
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
     {

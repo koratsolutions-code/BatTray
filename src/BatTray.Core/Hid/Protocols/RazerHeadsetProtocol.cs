@@ -5,7 +5,7 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Razer wireless headsets whose battery is read with a plain GET, without switching the dongle into another
-/// mode: BlackShark V2 HyperSpeed, BlackShark V2 Pro (2020) and BlackShark V3 X. Razer mice and keyboards
+/// mode: BlackShark V2 HyperSpeed, V2 Pro (2020) and V3 X, Barracuda X (2021) and X Chroma, Kraken V4. Razer mice and keyboards
 /// (the 91-byte feature report) are handled by <see cref="RazerProtocol"/>.
 /// </summary>
 /// <remarks>
@@ -14,8 +14,10 @@ namespace BatTray.Core.Hid.Protocols;
 ///   <item><b>V2 HyperSpeed</b> (dongle 0x0565): 64-byte output report 0x02 on the vendor collection FF14:0001
 ///         (FF00:0001 on some firmware). Request <c>02 00 seq 00 00 00 04 00 00 80 cmd …</c>, byte 62 = XOR of
 ///         bytes 0–61; the reply echoes seq at [2] and cmd at [10], [12] = data length, [13] = value and byte 62 =
-///         XOR of bytes 1–61. cmd 0x21 = battery %, 0x2A = charging. Source: github.com/justik13/razer-blackshark-v2-hyperspeed-webhid.</item>
-///   <item><b>V2 Pro (2020)</b> (receiver 0x0528): feature report 0xFF (64 bytes) on interface 3, FF00:0001.
+///         XOR of bytes 1–61. cmd 0x21 = battery %, 0x2A = charging. Source: github.com/justik13/razer-blackshark-v2-hyperspeed-webhid.
+///         The Kraken V4 (receiver 0x056C) and the Barracuda X Chroma (receiver 0x0574, which is asked with the fixed
+///         seq 0x60) take the same request on FF14:0001; owners confirmed both in HaloBattery's notes.</item>
+///   <item><b>V2 Pro (2020)</b> (receiver 0x0528) and <b>Barracuda X (2021)</b> (receiver 0x0536): feature report 0xFF (64 bytes) on interface 3, FF00:0001.
 ///         A fixed status request is set, then the feature report is read back until the receiver has fetched
 ///         the headset status. [11] = 0x09 charging, [12..13] = millivolts (0 = headset off), [14] = percent.
 ///         Sources: github.com/openrazer/openrazer issue #1280 and github.com/HeyOkay/HaloBattery (blackshark2020).</item>
@@ -24,7 +26,7 @@ namespace BatTray.Core.Hid.Protocols;
 ///         0x01 = busy. Source: OpenRazer PR #2899. The headset may drop its radio link when it is queried too
 ///         often, so it is asked at most every five minutes and the last reading is reused in between.</item>
 /// </list>
-/// The BlackShark V2 Pro (2023), V3 / V3 Pro, Barracuda X and Barracuda Pro need the dongle to be switched into
+/// The BlackShark V2 Pro (2023), V3 / V3 Pro, Barracuda X (2022) and Barracuda Pro need the dongle to be switched into
 /// a "remote" routing mode (or an undocumented handshake) before a query, so they are deliberately not handled.
 /// Cross-checked with BatteryHub's notes.
 /// </remarks>
@@ -55,12 +57,16 @@ public sealed class RazerHeadsetProtocol : IHidBatteryProtocol
         V3X,
     }
 
-    public sealed record Model(ushort ProductId, string Name, Variant Variant);
+    /// <param name="FixedSequence">V2 HyperSpeed framing: the only sequence byte this headset is known to answer.</param>
+    public sealed record Model(ushort ProductId, string Name, Variant Variant, byte? FixedSequence = null);
 
     public static IReadOnlyList<Model> Models { get; } =
     [
         new(0x0565, "Razer BlackShark V2 HyperSpeed", Variant.V2HyperSpeed),
+        new(0x056C, "Razer Kraken V4", Variant.V2HyperSpeed),
+        new(0x0574, "Razer Barracuda X Chroma", Variant.V2HyperSpeed, FixedSequence: 0x60),
         new(0x0528, "Razer BlackShark V2 Pro (2020)", Variant.V2Pro2020),
+        new(0x0536, "Razer Barracuda X (2021)", Variant.V2Pro2020),
         new(0x057D, "Razer BlackShark V3 X", Variant.V3X),
         new(0x057C, "Razer BlackShark V3 X", Variant.V3X),
     ];
@@ -76,7 +82,7 @@ public sealed class RazerHeadsetProtocol : IHidBatteryProtocol
 
         var reading = model.Variant switch
         {
-            Variant.V2HyperSpeed => await ReadHyperSpeedAsync(collection, cancellationToken),
+            Variant.V2HyperSpeed => await ReadHyperSpeedAsync(collection, model.FixedSequence, cancellationToken),
             Variant.V2Pro2020 => await ReadV2Pro2020Async(collection, cancellationToken),
             Variant.V3X => await ReadV3XCachedAsync(receiver.Id, collection, cancellationToken),
             _ => null,
@@ -86,11 +92,11 @@ public sealed class RazerHeadsetProtocol : IHidBatteryProtocol
 
     // ---- BlackShark V2 HyperSpeed ----
 
-    private static async Task<HidBatteryReading?> ReadHyperSpeedAsync(HidCollectionInfo collection, CancellationToken ct)
+    private static async Task<HidBatteryReading?> ReadHyperSpeedAsync(HidCollectionInfo collection, byte? fixedSequence, CancellationToken ct)
     {
         async Task<byte?> Query(byte command)
         {
-            var sequence = NextHyperSpeedSequence();
+            var sequence = fixedSequence ?? NextHyperSpeedSequence();
             var reply = await HidTransact.WriteReadAsync(collection, BuildHyperSpeedRequest(command, sequence),
                 f => ParseHyperSpeedReply(f, command, sequence) is not null, HyperSpeedTimeout, ct);
             return reply is null ? null : ParseHyperSpeedReply(reply, command, sequence);
@@ -282,7 +288,7 @@ public sealed class RazerHeadsetProtocol : IHidBatteryProtocol
         var collection = model.Variant switch
         {
             Variant.V2HyperSpeed => receiver.Collections
-                .Where(c => (c.UsagePage == 0xFF14 || c.UsagePage == 0xFF00) && c.Usage == 0x0001 &&
+                .Where(c => (c.UsagePage == 0xFF14 || (c.UsagePage == 0xFF00 && model.ProductId == 0x0565)) && c.Usage == 0x0001 &&
                             c.OutputLength >= FrameLength && c.InputLength >= FrameLength)
                 .OrderBy(c => c.UsagePage == 0xFF14 ? 0 : 1)
                 .FirstOrDefault(),

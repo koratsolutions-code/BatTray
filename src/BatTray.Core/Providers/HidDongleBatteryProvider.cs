@@ -84,7 +84,7 @@ public sealed class HidDongleBatteryProvider : IBatteryProvider, IDiagnosticsSou
         new MchoseProtocol(),
         new MchoseA5Protocol(),
 
-        // Gaming mice. ATK Nano before GetPower (same vendor id); ARDOR before Xenta (same FA60 receiver).
+        // Gaming mice. ATK Nano before GetPower (same vendor id).
         new AtkNanoDongleProtocol(),
         new PulsarSonixProtocol(),
         new VgnZhouProtocol(),
@@ -92,7 +92,6 @@ public sealed class HidDongleBatteryProvider : IBatteryProvider, IDiagnosticsSou
         new EndgameGearProtocol(),
         new NinjaForceProtocol(),
         new DarkrimProtocol(),
-        new ArdorFuryProtocol(),
         new GetPowerProtocol(),
         new GloriousFamilyProtocol(),
         new VaxeeProtocol(),
@@ -192,7 +191,7 @@ public sealed class HidDongleBatteryProvider : IBatteryProvider, IDiagnosticsSou
             foreach (var gone in _lastGood.Keys.Where(k => !receivers.Any(r => BelongsTo(k, r))).ToList())
                 _lastGood.TryRemove(gone, out _);
 
-            return result;
+            return MergeTwins(result);
         }
         finally
         {
@@ -231,6 +230,38 @@ public sealed class HidDongleBatteryProvider : IBatteryProvider, IDiagnosticsSou
         CoreDiagnostics.Write(
             $"[{Name}] No battery protocol for {receiver} (mfr='{receiver.Manufacturer}', " +
             $"{receiver.Collections.Count} collections, {vendorChannels} vendor-defined). Nothing was sent to it.");
+    }
+
+    /// <summary>
+    /// Headsets that show up under a second USB id: the Cloud II Core while charging, and the ROG Pelta on its cable. Both
+    /// ids can answer at once.
+    /// </summary>
+    private static readonly (string Main, string Twin)[] Twins =
+    [
+        ("usb:03F00995:", "usb:03F00795:"),
+        ("usb:0B051B84:", "usb:0B051B82:"),
+    ];
+
+    /// <summary>
+    /// Shows a headset that answers under both of its ids once: the entry keeps the main id, and the level of the second
+    /// id is used when it is newer, or charging and from the same poll. With two headsets of the same model nothing is merged.
+    /// </summary>
+    public static IReadOnlyList<Device> MergeTwins(IReadOnlyList<Device> devices)
+    {
+        var result = devices.ToList();
+        foreach (var (mainPrefix, twinPrefix) in Twins)
+        {
+            var mains = result.Where(d => d.Id.StartsWith(mainPrefix, StringComparison.Ordinal)).ToList();
+            var twins = result.Where(d => d.Id.StartsWith(twinPrefix, StringComparison.Ordinal)).ToList();
+            if (mains.Count != 1 || twins.Count != 1)
+                continue;
+            var (main, twin) = (mains[0], twins[0]);
+            result.Remove(twin);
+            var samePoll = main.LastUpdated - twin.LastUpdated < TimeSpan.FromMinutes(1);
+            if (twin.LastUpdated > main.LastUpdated || (twin.Charging == true && samePoll))
+                result[result.IndexOf(main)] = twin with { Id = main.Id };
+        }
+        return result;
     }
 
     private static bool BelongsTo(string deviceId, HidReceiver receiver) =>

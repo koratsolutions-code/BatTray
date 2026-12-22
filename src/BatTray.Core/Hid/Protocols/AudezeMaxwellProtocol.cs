@@ -27,12 +27,14 @@ public sealed class AudezeMaxwellProtocol : IHidBatteryProtocol
     private static readonly TimeSpan ForgetAfter = TimeSpan.FromMinutes(3);
     private static readonly ConcurrentDictionary<string, (DateTime First, DateTime Last)> Seen = new();
 
-    public sealed record Model(ushort ProductId, bool Cable);
+    public sealed record Model(ushort ProductId, bool Cable, string Name = "Audeze Maxwell");
 
     public static IReadOnlyList<Model> Models { get; } =
     [
         new(0x4B1A, true), new(0x4B1E, true),
-        new(0x4B19, false), new(0x4B18, false), new(0x4B29, false), new(0x4B28, false),
+        new(0x4B19, false), new(0x4B18, false),
+        new(0x4B29, false, "Audeze Maxwell 2"), new(0x4B28, false, "Audeze Maxwell 2"),
+        new(0x4BA9, false, "Audeze Maxwell 2"), // for PlayStation
     ];
 
     public string Name => "Audeze";
@@ -42,12 +44,16 @@ public sealed class AudezeMaxwellProtocol : IHidBatteryProtocol
     /// <summary>The battery request (byte 0 = report id 0x06).</summary>
     public static byte[] BuildRequest() => [RequestReportId, 0x07, 0x80, 0x05, 0x5A, 0x03, 0x00, 0xD6, 0x0C];
 
-    /// <summary>The battery percentage found in an input report 0x07, or null.</summary>
+    /// <summary>
+    /// The battery percentage found in an input report 0x07 (<c>07 [valid bytes] 80 …</c>), or null. What follows the valid
+    /// bytes is left over from older answers: a dongle whose headset is off keeps an old level there.
+    /// </summary>
     public static int? FindLevel(ReadOnlySpan<byte> report)
     {
-        if (report.IsEmpty || report[0] != ReplyReportId)
+        if (report.Length < 3 || report[0] != ReplyReportId)
             return null;
-        for (var i = 1; i + 4 < report.Length; i++)
+        var end = Math.Min(report.Length, 3 + report[1]);
+        for (var i = 3; i + 4 < end; i++)
         {
             if (report[i] == 0xD6 && report[i + 1] == 0x0C && report[i + 2] == 0x00 && report[i + 3] == 0x00 &&
                 report[i + 4] <= 100)
@@ -97,7 +103,7 @@ public sealed class AudezeMaxwellProtocol : IHidBatteryProtocol
         if (percent == 0 && now - seen.First < PowerOnGrace)
             return []; // the power-on 0 %
 
-        return [new HidBatteryReading(percent, model.Cable, "Audeze Maxwell", DeviceKind.Headset)];
+        return [new HidBatteryReading(percent, model.Cable, model.Name, DeviceKind.Headset)];
     }
 
     private static (Model Model, HidCollectionInfo Collection)? Find(HidReceiver receiver)

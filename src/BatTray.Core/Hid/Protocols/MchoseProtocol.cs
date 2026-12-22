@@ -19,7 +19,8 @@ public sealed class MchoseProtocol : IHidBatteryProtocol
     private const ushort RealtekVendorId = 0x3837;
 
     /// <summary>0x3837 dongles known to speak this protocol (A5 V2 Ultra, A7 V2 Ultra+, K7 Ultra and siblings).</summary>
-    private static readonly HashSet<ushort> RealtekReceivers = [0x100C, 0x100B, 0x100A, 0x1001, 0x1012];
+    private static readonly HashSet<ushort> RealtekReceivers =
+        [0x100C, 0x100B, 0x100A, 0x1001, 0x1012, 0x4015, 0x4016, 0x4018, 0x4019, 0x4021, 0x4023];
 
     /// <summary>Values the reply's vendor-id field may carry.</summary>
     private static readonly HashSet<ushort> ReplyVendorFields = [MchoseVendorId, RealtekVendorId, 0x41E4];
@@ -36,6 +37,7 @@ public sealed class MchoseProtocol : IHidBatteryProtocol
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
     {
+        var asleep = false;
         foreach (var (collection, report, payload) in FindChannels(receiver))
         {
             using var connection = HidConnection.OpenForFeatures(collection);
@@ -43,13 +45,12 @@ public sealed class MchoseProtocol : IHidBatteryProtocol
                 continue;
 
             // A repeated read returns the request itself, so the request is sent again before every read.
-            var asleep = false;
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                if (!connection.SetFeature(BuildRequest(report, payload)))
+                if (!connection.SetFeature(GamingMouseHelpers.Sized(BuildRequest(report, payload), collection.FeatureLength)))
                     break;
                 await Task.Delay(TimeSpan.FromMilliseconds(120), cancellationToken);
-                var reply = new byte[payload + 1];
+                var reply = new byte[collection.FeatureLength];
                 reply[0] = report;
                 if (!connection.GetFeature(reply))
                     continue;
@@ -57,12 +58,10 @@ public sealed class MchoseProtocol : IHidBatteryProtocol
                     return [reading];
                 asleep |= IsAsleepReply(reply);
             }
-
-            // The receiver echoed the command with an empty payload: the mouse is asleep.
-            if (asleep)
-                return [new HidBatteryReading(null, Kind: DeviceKind.Mouse)];
         }
-        return [];
+
+        // The command came back with an empty payload on every report that was accepted: the mouse is asleep.
+        return asleep ? [new HidBatteryReading(null, Kind: DeviceKind.Mouse)] : [];
     }
 
     public static byte[] BuildRequest(byte report, int payloadLength)
@@ -104,9 +103,13 @@ public sealed class MchoseProtocol : IHidBatteryProtocol
         return true;
     }
 
-    private static IEnumerable<(HidCollectionInfo Collection, byte Report, int Payload)> FindChannels(HidReceiver receiver) =>
+    /// <summary>
+    /// The reports to ask, long one first. Both usually share one collection, whose feature length is then that of the long
+    /// one: some models answer on 12 and only echo on 11, others the other way round.
+    /// </summary>
+    public static IEnumerable<(HidCollectionInfo Collection, byte Report, int Payload)> FindChannels(HidReceiver receiver) =>
         from channel in Channels
         from c in receiver.Collections
-        where c.UsagePage >= 0xFF00 && c.FeatureLength == channel.Payload + 1
+        where c.UsagePage >= 0xFF00 && c.FeatureLength is 21 or 65 && c.FeatureLength > channel.Payload
         select (c, channel.Report, channel.Payload);
 }

@@ -12,7 +12,7 @@ public class ChineseReceiverProtocolTests
     [Fact]
     public void RongYuan_ListsExactReceivers_WithoutMonsGeekDongles()
     {
-        Assert.Equal(79, RongYuanReceiverProtocol.Receivers.Count);
+        Assert.Equal(86, RongYuanReceiverProtocol.Receivers.Count);
         Assert.Contains(((ushort)0x3151, (ushort)0x402D), RongYuanReceiverProtocol.Receivers);
         Assert.Contains(((ushort)0x391D, (ushort)0x2A05), RongYuanReceiverProtocol.Receivers);
         Assert.DoesNotContain(((ushort)0x3151, (ushort)0x5037), RongYuanReceiverProtocol.Receivers);

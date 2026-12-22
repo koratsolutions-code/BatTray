@@ -4,7 +4,7 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Mice configured with Ninjutso's NinjaForce (and the same firmware family in Sprime's web driver):
-/// Ninjutso Sora V2 and Sprime PM1 (Nordic VID 0x1915), Ninjutso Ten / Ten Air (VID 0x093A).
+/// Ninjutso Sora V2 and Sprime PM1 (Nordic VID 0x1915), Ninjutso Ten / Ten Air and Sora V3 (VID 0x093A).
 /// </summary>
 /// <remarks>
 /// <para><b>Sora V2 / Sprime PM1</b>: vendor collection 0xFFA0/0x0001, feature report 0x05 (32 bytes). Status query
@@ -15,7 +15,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// <para><b>Ten / Ten Air</b>: vendor collection 0xFF01/0x0001, feature report 0x06 (16 bytes):
 /// <c>06 [cmd] 00 00 01 00 …</c>, reply <c>06 [cmd] …</c> with the value at byte 8. Commands: 0x13 = online,
 /// 0x12 = percent, 0x11 = charging. Sources: NinjaForce and github.com/DrStopor/ninjutso-battery-tray; verified on a
-/// Ten Air (receiver and cable).</para>
+/// Ten Air (receiver and cable). The Sora V3 answers the same percent and charging commands; whether it knows the
+/// online one is not documented, so it is not asked.</para>
 /// VIDs 0x1915 (Nordic) and 0x093A (PixArt) are shared by many products, so only the listed ids are queried.
 /// Cross-checked with BatteryHub's notes.
 /// </remarks>
@@ -36,6 +37,7 @@ public sealed class NinjaForceProtocol : IHidBatteryProtocol
         SoraV2,
         SprimePm1,
         Ten,
+        SoraV3,
     }
 
     public sealed record Model(ushort VendorId, ushort ProductId, Family Family, bool Cable, string Name);
@@ -51,6 +53,8 @@ public sealed class NinjaForceProtocol : IHidBatteryProtocol
         new(0x1915, 0xAC13, Family.SprimePm1, true, "Sprime PM1"),
         new(0x093A, 0xEB01, Family.Ten, false, "Ninjutso Ten"),
         new(0x093A, 0xE020, Family.Ten, true, "Ninjutso Ten"),
+        new(0x093A, 0xEB02, Family.SoraV3, false, "Ninjutso Sora V3"),
+        new(0x093A, 0xE010, Family.SoraV3, true, "Ninjutso Sora V3"),
     ];
 
     public string Name => "NinjaForce (Ninjutso / Sprime)";
@@ -66,8 +70,8 @@ public sealed class NinjaForceProtocol : IHidBatteryProtocol
         if (connection is null)
             return [];
 
-        var reading = model.Family == Family.Ten
-            ? await ReadTenAsync(connection, cancellationToken)
+        var reading = model.Family is Family.Ten or Family.SoraV3
+            ? await ReadTenAsync(connection, asksOnline: model.Family == Family.Ten, cancellationToken)
             : await ReadStatusAsync(connection, model, cancellationToken);
         if (reading is null)
             return [];
@@ -135,18 +139,23 @@ public sealed class NinjaForceProtocol : IHidBatteryProtocol
 
     // ---- Ten / Ten Air ----
 
-    private static async Task<HidBatteryReading?> ReadTenAsync(HidConnection connection, CancellationToken ct)
+    private static async Task<HidBatteryReading?> ReadTenAsync(HidConnection connection, bool asksOnline, CancellationToken ct)
     {
-        var online = await QueryTenAsync(connection, TenOnline, ct);
-        if (online is null)
-            return null;
-        if (online != 1)
-            return new HidBatteryReading(null);
+        if (asksOnline)
+        {
+            var online = await QueryTenAsync(connection, TenOnline, ct);
+            if (online is null)
+                return null;
+            if (online != 1)
+                return new HidBatteryReading(null);
+        }
 
         var percent = await QueryTenAsync(connection, TenPercent, ct);
         if (percent is not (>= 0 and <= 100))
             return null;
         var charging = await QueryTenAsync(connection, TenCharging, ct);
+        if (!asksOnline && percent == 0 && charging != 1)
+            return new HidBatteryReading(null); // nothing says the mouse is awake, so 0 is not taken as a level
         return new HidBatteryReading(percent, charging is null ? null : charging != 0);
     }
 
@@ -184,7 +193,7 @@ public sealed class NinjaForceProtocol : IHidBatteryProtocol
         Models.FirstOrDefault(m => m.VendorId == receiver.VendorId && m.ProductId == receiver.ProductId);
 
     private static HidCollectionInfo? FindCollection(HidReceiver receiver, Model model) =>
-        model.Family == Family.Ten
+        model.Family is Family.Ten or Family.SoraV3
             ? receiver.Find(0xFF01, 0x0001).FirstOrDefault(c => c.FeatureLength == TenReportLength)
             : receiver.Find(0xFFA0, 0x0001).FirstOrDefault(c => c.FeatureLength >= StatusReportLength);
 }

@@ -71,7 +71,7 @@ documentation and have not been confirmed by a BatTray user yet: if yours works 
 | Bluetooth LE | Modern mice, keyboards, headsets and controllers (GATT Battery Service) |
 | Bluetooth (Windows) | Classic headsets and any device whose battery Windows shows in Settings |
 | Earbuds | **Apple AirPods / Beats** and **Google Fast Pair** earbuds (Pixel Buds, Jabra Elite, many Sony / JBL / Bose) read from their Bluetooth broadcasts; **Samsung Galaxy Buds** and **Nothing / CMF** over their Bluetooth service — left, right and case |
-| Game controllers | Xbox (USB, adapter, Bluetooth), DualShock 4, DualSense / Edge, Switch Pro and compatible pads, 8BitDo (Ultimate, Pro 2/3, SN30/SF30 Pro), GameSir (Nova, Cyclone 2, Cyclone Pro over Bluetooth), Flydigi (Vader 5 Pro, Apex 5), Steam Controller, BEITONG |
+| Game controllers | Xbox (USB, adapter, Bluetooth), DualShock 4, DualSense / Edge, Switch Pro and compatible pads (also the Switch SNES, N64 and Mega Drive pads on their cable), 8BitDo (Ultimate, Pro 2/3, SN30/SF30 Pro), GameSir (Nova, Cyclone 2, Cyclone Pro over Bluetooth), Flydigi (Vader 5 Pro, Apex 5), Steam Controller, BEITONG |
 | HeadsetControl | Every headset supported by [HeadsetControl](https://github.com/Sapd/HeadsetControl), if you install it yourself (next to BatTray.exe or in `%LocalAppData%\Programs\HeadsetControl`) |
 | USB receivers (2.4 GHz) | See below |
 
@@ -80,14 +80,14 @@ Unlike Bluetooth, 2.4 GHz dongles have no common battery standard: every vendor 
 
 | Category | Brands and models |
 |---|---|
-| Major brands | **Logitech** (Unifying, Bolt, Lightspeed, G headsets, older HID++ 1.0 devices), **Razer** (wireless mice and keyboards; BlackShark V2 HyperSpeed / V2 Pro / V3 X), **SteelSeries** (Arctis 1/7/9/Pro/Nova 3P/5/7/Pro/Elite, Aerox, Prime, Rival), **Corsair** (Void/HS, Bragi devices, Sabre V2 Pro), **HyperX** (Cloud Flight / Flight S / Alpha / II / II Core / III / III S / Stinger 2 / Stinger Core, Pulsefire Haste 2 / Mini), **ASTRO** A50 / A20, **Audeze** Maxwell, **Sony INZONE** H9 II / H5 / Buds, **Keychron** (Ultra-Link, 1K and 4K receivers, Nape Pro) |
-| Gaming mice | Glorious, Hitscan, G-Wolves, WLMouse, LAMZU, Arbiter, Pulsar (X2 V3, XS-1), ATK / VXE (incl. Nano dongles), VGN, Scyrox, Endgame Gear, Ninjutso, Sprime, ZOWIE, VAXEE, Finalmouse, ROG, MSI, Cooler Master, Fantech, Machenike, Incott, EWEADN, Niceboy, Redragon, HECATE, Zenith, Chimera, Darmoshark, Rapoo VT, Ajazz AJ179 / AJ139, Delux, Motospeed, Attack Shark, Inphic, ARDOR Fury V2, Taidu, Zaopin, Dareu, Sharkoon |
-| Keyboards | MonsGeek, Akko, RongYuan-based keyboards (Attack Shark, AJAZZ, MSI…), AULA, MCHOSE, Royal Kludge, CHERRY, NuPhy, EPOMAKER, URX / EVO80 (VIA), Semico-based keyboards, Redragon, ATK / VGN / VXE |
-| Headsets | Razer, ASTRO, SteelSeries, HyperX, Corsair, Audeze, Sony INZONE, JBL Quantum, Jabra, AKG N9 Hybrid, ENDORFY Viro, NZXT Lift, Fractal Scape, MOONDROP GM01, MAONO PD200W, DARKRIM, MCHOSE, ATK, VGN, Alienware AW920H |
+| Major brands | **Logitech** (Unifying, Bolt, Lightspeed, G headsets, older HID++ 1.0 devices), **Razer** (wireless mice and keyboards; BlackShark V2 HyperSpeed / V2 Pro / V3 X, Kraken V4, Barracuda X 2021 / X Chroma), **SteelSeries** (Arctis 1/7/9/Pro/Nova 3P/5/7/Pro/Elite, Aerox, Prime, Rival, Apex Pro TKL Wireless Gen 3), **Corsair** (Void/HS, Bragi devices, Sabre V2 Pro), **HyperX** (Cloud Flight / Flight S / Alpha / II / II Core / III / III S / Stinger 2 / Stinger 3 / Stinger Core / Mix 2, Pulsefire Haste 2 / Haste 2 S / Mini / Saga Pro), **ASTRO** A50 / A20, **Audeze** Maxwell, **Sony INZONE** H9 II / H5 / Buds, **Keychron** (Ultra-Link, 1K and 4K receivers, Nape Pro) |
+| Gaming mice | Glorious, Hitscan, G-Wolves, WLMouse, LAMZU, Arbiter, Pulsar (X2 V2, X2 V3, X2 CrazyLight, XS-1), ATK / VXE (incl. Nano dongles), VGN, Scyrox, Endgame Gear, Ninjutso, Sprime, ZOWIE, VAXEE, Finalmouse, ASUS ROG / TUF / TX, MSI, Cooler Master, Fantech, Machenike, Incott, EWEADN, Niceboy, Redragon, HECATE, Zenith, Chimera, Darmoshark, Rapoo VT, Ajazz AJ179 / AJ139, Delux, Motospeed, Attack Shark, Inphic, FURYCUBE, ARDOR, Taidu, Zaopin, Dareu, Sharkoon, HATOR, Cougar, Teevolution, GravaStar, Dark Project, Kysona, Red Square, Waizowl, IPI |
+| Keyboards | MonsGeek, Akko, RongYuan-based keyboards (Attack Shark, AJAZZ, MSI…), AULA, MCHOSE, Royal Kludge, CHERRY, NuPhy, EPOMAKER, URX / EVO80 (VIA), Semico-based keyboards, Redragon, ATK / VGN / VXE, iLovBee |
+| Headsets | Razer, ASTRO, SteelSeries, HyperX, Corsair, Audeze, Sony INZONE, JBL Quantum, Jabra, AKG N9 Hybrid, ENDORFY Viro, NZXT Lift, Fractal Scape, MOONDROP GM01, MAONO PD200W, DARKRIM, Skullcandy PLYR, MCHOSE, ATK, VGN, Alienware AW920H |
 | Any other | Receivers that follow the HID battery specification |
 
 Not supported (they need commands that are not read-only, so BatTray does not send them): Logitech G435, Razer
-BlackShark V2 Pro 2023 / V3 / Barracuda, Turtle Beach Stealth 700 Gen 3, Poly BT600, RAWM, PMO / WOBKEY keyboards.
+BlackShark V2 Pro 2023 / V3 / other Barracuda models, Turtle Beach Stealth 700 Gen 3, Poly BT600, RAWM, PMO / WOBKEY keyboards.
 
 ### Your device is not supported?
 Most new devices can be added from a diagnostics report: it lists the receiver's USB ids and HID layout, which is

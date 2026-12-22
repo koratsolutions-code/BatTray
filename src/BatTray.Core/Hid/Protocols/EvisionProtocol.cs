@@ -3,8 +3,8 @@ using BatTray.Core.Models;
 namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
-/// Keyboards and mice built on EVision firmware with a Telink 2.4 GHz receiver: CHERRY MX 3.0S Wireless, Akko V9
-/// Dash Pro, AJAZZ AK992, ATK V75X and the VGN / VXE keyboards (S99, V98 Pro, N75 Pro, VXE75, V87…), plus other
+/// Keyboards and mice built on EVision firmware with a Telink 2.4 GHz receiver: CHERRY MX 3.0S / MX 2.0S / MX-LP 2.1
+/// Wireless and PIXIU 75, Akko V9 Dash Pro and Dash V9 Ultra, AJAZZ AK992, ATK Z87, ATK V75X and the VGN / VXE keyboards (S99, V98 Pro, N75 Pro, VXE75, V87…), plus other
 /// keyboards sold on the same receiver as "Wireless Gaming Keyboard" (e.g. Feker Alice80).
 /// </summary>
 /// <remarks>
@@ -16,7 +16,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// <list type="bullet">
 ///   <item><b>Checksummed</b> (CHERRY, Akko): 64-byte report <c>04 cs cs 1A 03 00 00 55 00…</c>, where bytes 1–2 are
 ///         the little-endian 16-bit sum of bytes 3–63. Sources: B1Chat/BatteryWatch (verified there on a CHERRY
-///         PIXIU 75 receiver).</item>
+///         PIXIU 75 receiver). The CHERRY MX 2.0S models want argument 06 instead (<c>04 20 00 1A 06</c>), echo the
+///         whole header and take up to a second and a half; source: github.com/qu1ncky/BatteryTray.</item>
 ///   <item><b>Sequenced</b> (AJAZZ AK992, ATK, VGN): <c>04 seq seq 1A sub 00…</c>, where bytes 1–2 are a
 ///         little-endian request number echoed by the reply and <c>sub</c> is 0x06 for the VGN keyboards (as VGN HUB
 ///         sends it) and 0 otherwise. The reply must echo the number and command and carry zeros in bytes 5–6;
@@ -39,6 +40,8 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
     public const int SequencedLength = 32;
     public const ushort VendorPage = 0xFF1C;
     public const ushort VendorUsage = 0x0092;
+    private const byte CherryArgument = 0x03;
+    public const byte Mx2Argument = 0x06;
 
     private static readonly TimeSpan ThrottleInterval = TimeSpan.FromMinutes(10);
     private static int _sequence;
@@ -46,6 +49,9 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
     public enum Framing
     {
         Checksummed,
+
+        /// <summary>CHERRY MX 2.0S: checksummed, argument 06, slow reply that echoes the request header.</summary>
+        ChecksummedMx2,
         Sequenced,
         SequencedVgn,
     }
@@ -82,7 +88,16 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
     [
         new(0x046A, 0x00E3, Framing.Checksummed, "CHERRY MX 3.0S Wireless", DeviceKind.Keyboard), // cable
         new(0x046A, 0x00EA, Framing.Checksummed, "CHERRY MX 3.0S Wireless", DeviceKind.Keyboard), // dongle
+        new(0x046A, 0x01E4, Framing.Checksummed, "CHERRY PIXIU 75", DeviceKind.Keyboard),
+        new(0x046A, 0x01B7, Framing.Checksummed, "CHERRY MX-LP 2.1 Compact Wireless", DeviceKind.Keyboard),
+        new(0x046A, 0x01B2, Framing.Checksummed, "CHERRY MX-LP 2.1 Compact Wireless", DeviceKind.Keyboard),
+        new(0x046A, 0x01AC, Framing.ChecksummedMx2, "CHERRY MX 2.0S Wireless", DeviceKind.Keyboard),
+        new(0x046A, 0x01E0, Framing.ChecksummedMx2, "CHERRY MX 2.0S WL Pro", DeviceKind.Keyboard), // dongle
+        new(0x046A, 0x01DE, Framing.ChecksummedMx2, "CHERRY MX 2.0S WL Pro", DeviceKind.Keyboard), // cable
         new(0x38EE, 0x000C, Framing.Checksummed, "Akko V9 Dash Pro", DeviceKind.Mouse),
+        new(0x38EE, 0x000F, Framing.Checksummed, "Akko Dash V9 Ultra", DeviceKind.Mouse),
+        // Other ATK keyboards share this id, so the product string must match.
+        new(0x373B, 0x1012, Framing.Sequenced, "ATK Z87", DeviceKind.Keyboard, ["ATK Z87 Dongle"], Throttled: true),
         new(0x320F, 0x50C3, Framing.Sequenced, "AJAZZ AK992", DeviceKind.Keyboard, Interface: 1),
         // Shared EVision ids: cable (5055) and receiver (5088), recognised by product name.
         new(0x320F, 0x5055, Framing.Sequenced, null, DeviceKind.Keyboard, AtkNames),
@@ -125,6 +140,12 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
                 reading = frame is null ? null : ParseChecksummedReply(frame);
             }
         }
+        else if (model.Framing == Framing.ChecksummedMx2)
+        {
+            var frame = await HidTransact.WriteReadAsync(collection, BuildChecksummedRequest(Mx2Argument),
+                f => ParseMx2Reply(f) is not null, TimeSpan.FromMilliseconds(1500), cancellationToken);
+            reading = frame is null ? null : ParseMx2Reply(frame);
+        }
         else
         {
             var sequence = NextSequence();
@@ -146,13 +167,14 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
     // ---- Frames (public for tests) ----
 
     /// <summary>The CHERRY / Akko status query: 64 bytes, 16-bit little-endian sum of bytes 3–63 in bytes 1–2.</summary>
-    public static byte[] BuildChecksummedRequest()
+    public static byte[] BuildChecksummedRequest(byte argument = CherryArgument)
     {
         var frame = new byte[ChecksummedLength];
         frame[0] = ReportId;
         frame[3] = StatusCommand;
-        frame[4] = 0x03;
-        frame[7] = 0x55;
+        frame[4] = argument;
+        if (argument == CherryArgument)
+            frame[7] = 0x55;
         var sum = 0;
         for (var i = 3; i < frame.Length; i++)
             sum += frame[i];
@@ -173,12 +195,27 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
         return frame;
     }
 
-    /// <summary>Decodes a reply to the checksummed query (byte 0 = report id).</summary>
+    /// <summary>
+    /// Decodes a reply to the checksummed query (byte 0 = report id). A level of 0 is not a level: it is also what the
+    /// request reads like when the dongle sends it back.
+    /// </summary>
     public static HidBatteryReading? ParseChecksummedReply(ReadOnlySpan<byte> reply)
     {
-        if (reply.Length < 10 || reply[0] != ReportId || reply[3] != StatusCommand || reply[8] > 100)
+        if (reply.Length < 10 || reply[0] != ReportId || reply[3] != StatusCommand || reply[8] is 0 or > 100)
             return null;
         return new HidBatteryReading(reply[8], reply[9] != 0); // byte 9: powered over USB
+    }
+
+    /// <summary>
+    /// Decodes a CHERRY MX 2.0S reply: <c>04 20 00 1A 06 00 00 ?? [percent] [charging]</c>. The request itself, which the
+    /// dongle can send back while the keyboard sleeps, carries no level and is not a reading.
+    /// </summary>
+    public static HidBatteryReading? ParseMx2Reply(ReadOnlySpan<byte> reply)
+    {
+        ReadOnlySpan<byte> header = [ReportId, 0x20, 0x00, StatusCommand, Mx2Argument, 0x00, 0x00];
+        if (reply.Length < 10 || !reply[..7].SequenceEqual(header) || reply[8] is 0 or > 100 || reply[9] > 2)
+            return null;
+        return new HidBatteryReading(reply[8], reply[9] != 0);
     }
 
     /// <summary>Decodes a reply to the sequenced query; it must echo <paramref name="sequence"/>.</summary>
@@ -221,7 +258,7 @@ public sealed class EvisionProtocol : IHidBatteryProtocol
     private static HidCollectionInfo? FindCollection(HidReceiver receiver, Model model) =>
         receiver.Find(VendorPage, VendorUsage).FirstOrDefault(c => model.Framing switch
         {
-            Framing.Checksummed => c.InputLength == ChecksummedLength && c.OutputLength == ChecksummedLength,
+            Framing.Checksummed or Framing.ChecksummedMx2 => c.InputLength == ChecksummedLength && c.OutputLength == ChecksummedLength,
             _ when model.Interface is { } mi => c.InterfaceNumber == mi && c.InputLength == 64 && c.OutputLength == 64 &&
                                                 c.FeatureLength == 0,
             _ => c.InputLength >= 10 && c.OutputLength >= SequencedLength,

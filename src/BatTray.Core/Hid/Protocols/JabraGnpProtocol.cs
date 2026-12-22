@@ -16,8 +16,9 @@ namespace BatTray.Core.Hid.Protocols;
 /// charging. Name = class 0x02 / operation 0x00, payload <c>[n][n bytes UTF-8]</c>. A switched-off headset behind
 /// a dongle is answered with a NAK (reason 0xF3, peer offline). Both are read-only status queries.
 /// Sources: github.com/Watchdog0x/jabridge (cmd/jabridge/jabraApi.go) and HeadsetControl's GNP driver;
-/// cross-checked with BatteryHub's notes. Only products seen answering are listed (DECT bases are left out:
-/// they use other addresses).
+/// cross-checked with BatteryHub's notes. Only products HeadsetControl drives this way are listed; those marked as
+/// tested were seen answering, the others share the firmware of a tested one (DECT bases are left out: they use other
+/// addresses).
 /// </remarks>
 public sealed class JabraGnpProtocol : IHidBatteryProtocol
 {
@@ -41,7 +42,21 @@ public sealed class JabraGnpProtocol : IHidBatteryProtocol
     public static IReadOnlyList<Model> Models { get; } =
     [
         new(0x2E51, AddressDongleHeadset, "Jabra Link 390"),  // tested with an Evolve3 75
-        new(0x2548, AddressUsbHeadset, "Jabra Evolve3 75"),   // the headset on its USB cable, tested
+        new(0x2E57, AddressDongleHeadset, "Jabra Link 390"),  // tested
+        new(0x2E50, AddressDongleHeadset, "Jabra Link 390"),
+        new(0x2E56, AddressDongleHeadset, "Jabra Link 390"),
+        new(0x24C7, AddressDongleHeadset, "Jabra Link 380"),  // tested with an Evolve2 65
+        new(0x24C8, AddressDongleHeadset, "Jabra Link 380"),
+        new(0x24C9, AddressDongleHeadset, "Jabra Link 380"),
+        new(0x24CA, AddressDongleHeadset, "Jabra Link 380"),
+
+        // Headsets on their own USB cable.
+        new(0x2548, AddressUsbHeadset, "Jabra Evolve3 75"),   // tested
+        new(0x2546, AddressUsbHeadset, "Jabra Evolve3 75"),
+        new(0x2547, AddressUsbHeadset, "Jabra Evolve3 75"),
+        new(0x2519, AddressUsbHeadset, "Jabra Evolve2 65 Flex"), // tested
+        new(0x2517, AddressUsbHeadset, "Jabra Evolve2 65 Flex"),
+        new(0x2518, AddressUsbHeadset, "Jabra Evolve2 65 Flex"),
     ];
 
     /// <summary>A parsed GNP reply: <see cref="Nak"/> with the reason in Payload[0], or the reply payload.</summary>

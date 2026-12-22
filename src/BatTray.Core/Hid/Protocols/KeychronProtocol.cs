@@ -31,7 +31,8 @@ public sealed class KeychronProtocol : IHidBatteryProtocol
     private const byte CommandStatus = 0x06;
     private const int BatteryOffset = 20;
 
-    private static readonly HashSet<ushort> UltraLinkProducts = [0xD028, 0xD048, 0xD049];
+    private static readonly HashSet<ushort> UltraLinkProducts =
+        [0xD028, 0xD029, 0xD048, 0xD049, 0xD050, 0xD051, 0xD052, 0xD053, 0xD054, 0xD055, 0xD056, 0xD060];
 
     public const ushort LegacyReceiverTypeA = 0xD030;
     public const ushort LegacyReceiverTypeC = 0xD031;
@@ -120,14 +121,14 @@ public sealed class KeychronProtocol : IHidBatteryProtocol
         return null;
     }
 
-    /// <summary>Decodes a 0xB4 status reply (byte 0 = report id).</summary>
+    /// <summary>Decodes a 0xB4 status reply (byte 0 = report id). A power byte of 0 means the mouse is off.</summary>
     public static HidBatteryReading? ParseReply(ReadOnlySpan<byte> reply)
     {
         if (reply.Length <= BatteryOffset || reply[0] != ResponseReport || reply[1] != CommandStatus)
             return null;
         var value = reply[BatteryOffset];
         var percent = value & 0x7F;
-        return percent > 100 ? null : new HidBatteryReading(percent, (value & 0x80) != 0, Kind: DeviceKind.Mouse);
+        return value == 0 || percent > 100 ? null : new HidBatteryReading(percent, (value & 0x80) != 0, Kind: DeviceKind.Mouse);
     }
 
     // ---- 1K receiver (feature report 0x51) ----
@@ -229,6 +230,7 @@ public sealed class KeychronProtocol : IHidBatteryProtocol
     {
         0x0620 or 0x0622 => "Keychron M3 mini 4K",
         0x0621 => "Keychron M4 4K",
+        0x0623 => "Keychron M2 4K",
         0x0624 => "Keychron M6 4K",
         0x07A0 => "Keychron M3 4K",
         _ => null,

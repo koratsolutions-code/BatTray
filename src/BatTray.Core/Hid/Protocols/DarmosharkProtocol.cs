@@ -4,14 +4,15 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Darmoshark mice: M3S Pro on the Nordic receiver 1915:0723 / cable 1915:073C, and the M3 / M3S on their Telink
-/// receivers 248A:FF30 / 248A:FF31.
+/// receivers 248A:FF30 / 248A:FF31. Also the Waizowl OGM Pro V2 receiver 1915:0728, which speaks the M3S Pro's protocol.
 /// </summary>
 /// <remarks>
 /// Vendor collection 0xFF0A/0x0001, 64-byte reports without report id. Power query: <c>01 00 81 01</c> (bit 0x40 of
 /// byte 0 set through the receiver), zero payload, byte 63 making the whole report sum to 0xA1.
 /// Reply: <c>(r[0] &amp; 0x3F) == 1</c> and <c>r[3] == 1</c>; percent at r[6], or r[11] when r[6..7] = 15 19 (v2 layout).
 /// Source: ayasaki-exs/darmoshark-battery, docs/PROTOCOL.md. VID 0x1915 is Nordic's and shared by many products,
-/// so only these product ids are handled.
+/// so only these product ids are handled. Waizowl: its web driver, as documented in github.com/HeyOkay/HaloBattery; on its
+/// cable (1915:07A2) that mouse always answers 100 %, so the cable is not read.
 /// <para>M3 / M3S (248A:FF30 / FF31): interface 1, usage page 0x8C, 33-byte input/output and 1001-byte feature report 0x51.
 /// SetFeature <c>51 03</c> (bond info) then GetFeature 0x51 returns <c>51 03 ?? vid:LE16 mouse pid:LE16 bonded</c>;
 /// SetFeature <c>51 06</c> (identify) returns <c>51 06 01 ?? vid:LE16 mouse pid:LE16 … [11] = %</c>. Input report
@@ -24,6 +25,7 @@ public sealed class DarmosharkProtocol : IHidBatteryProtocol
     public const ushort VendorId = 0x1915;
     public const ushort Receiver = 0x0723;
     public const ushort Cable = 0x073C;
+    public const ushort WaizowlReceiver = 0x0728;
     private const int FrameLength = 64;
 
     public const ushort TelinkVendorId = 0x248A;
@@ -41,7 +43,7 @@ public sealed class DarmosharkProtocol : IHidBatteryProtocol
     public string Name => "Darmoshark";
 
     public bool CanHandle(HidReceiver receiver) =>
-        (receiver.VendorId == VendorId && receiver.ProductId is Receiver or Cable && FindCollection(receiver) is not null) ||
+        (receiver.VendorId == VendorId && receiver.ProductId is Receiver or Cable or WaizowlReceiver && FindCollection(receiver) is not null) ||
         FindTelinkCollection(receiver) is not null;
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
@@ -56,9 +58,11 @@ public sealed class DarmosharkProtocol : IHidBatteryProtocol
         if (FindCollection(receiver) is not { } collection)
             return [];
 
-        var frame = await HidTransact.WriteReadAsync(collection, BuildRequest(throughReceiver: receiver.ProductId == Receiver),
+        var frame = await HidTransact.WriteReadAsync(collection, BuildRequest(throughReceiver: receiver.ProductId != Cable),
             f => ParseReply(f) is not null, TimeSpan.FromMilliseconds(1500), cancellationToken);
-        return frame is not null && ParseReply(frame) is { } reading ? [reading] : [];
+        if (frame is null || ParseReply(frame) is not { } reading)
+            return [];
+        return [receiver.ProductId == WaizowlReceiver ? reading with { Name = "Waizowl OGM Pro V2" } : reading];
     }
 
     /// <summary>The power query as written on Windows: report id 0, then the 64-byte frame.</summary>
@@ -84,7 +88,7 @@ public sealed class DarmosharkProtocol : IHidBatteryProtocol
         if ((r[0] & 0x3F) != 0x01 || r[3] != 0x01)
             return null;
         var percent = r[6] == 0x15 && r[7] == 0x19 ? r[11] : r[6];
-        return percent > 100 ? null : new HidBatteryReading(percent, Kind: DeviceKind.Mouse);
+        return percent is 0 or > 100 ? null : new HidBatteryReading(percent, Kind: DeviceKind.Mouse); // 0 = not measured
     }
 
     // ---- Telink M3 / M3S ----

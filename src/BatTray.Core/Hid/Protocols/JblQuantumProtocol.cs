@@ -6,7 +6,7 @@ namespace BatTray.Core.Hid.Protocols;
 /// <remarks>
 /// Two generations of JBL's HID protocol, both used read-only:
 /// <list type="bullet">
-///   <item><b>HIDV1</b> (Quantum 350, 360, 610 dongles): feature report 0x68 = wireless link (1 = headset
+///   <item><b>HIDV1</b> (Quantum 350, 360, 600, 610, 800, 810 and 910 dongles): feature report 0x68 = wireless link (1 = headset
 ///         connected) and feature report 0x49 = battery percent, one byte each, read with GET_REPORT. The firmware
 ///         answers an unknown id with the previous one, so the id echoed in byte 0 is checked.</item>
 ///   <item><b>HIDV3</b> (Quantum 520, 650, 850, 950 and X variants): on the vendor collection FF12, feature report
@@ -39,13 +39,19 @@ public sealed class JblQuantumProtocol : IHidBatteryProtocol
 
     /// <param name="Interface">HIDV1: USB interface of the feature collection.</param>
     /// <param name="GenericDesktopUsage0">HIDV1: the collection must be Generic Desktop usage 0.</param>
-    public sealed record Model(ushort ProductId, Generation Generation, string Name, int Interface = -1, bool GenericDesktopUsage0 = false);
+    /// <param name="PreferredPage">HIDV1: usage page to prefer when the interface has several feature collections.</param>
+    public sealed record Model(ushort ProductId, Generation Generation, string Name, int Interface = -1, bool GenericDesktopUsage0 = false,
+        ushort? PreferredPage = null);
 
     public static IReadOnlyList<Model> Models { get; } =
     [
         new(0x206B, Generation.Hidv1, "JBL Quantum 350 Wireless", Interface: 3, GenericDesktopUsage0: true),
         new(0x205C, Generation.Hidv1, "JBL Quantum 610 Wireless", Interface: 5),
         new(0x2115, Generation.Hidv1, "JBL Quantum 360 Wireless", Interface: 5, GenericDesktopUsage0: true),
+        new(0x203C, Generation.Hidv1, "JBL Quantum 600", Interface: 5),
+        new(0x203E, Generation.Hidv1, "JBL Quantum 800", Interface: 5, PreferredPage: 0xFF00),
+        new(0x2069, Generation.Hidv1, "JBL Quantum 810 Wireless", Interface: 5, PreferredPage: 0xFF13),
+        new(0x2088, Generation.Hidv1, "JBL Quantum 910 Wireless", Interface: 5, PreferredPage: 0xFF13),
 
         new(0x2125, Generation.Hidv3, "JBL Quantum 650 Wireless"),
         new(0x2126, Generation.Hidv3, "JBL Quantum 650 Wireless"),
@@ -88,18 +94,29 @@ public sealed class JblQuantumProtocol : IHidBatteryProtocol
         if (connection is null)
             return null;
 
-        // Two-byte GET_REPORT buffers ([id][value]), as JBL's own software reads them.
-        var link = new byte[2];
-        link[0] = Hidv1LinkReport;
-        if (!connection.GetFeature(link) || ParseHidv1Byte(link, Hidv1LinkReport) != 1)
-            return null; // dongle present, headset off
-
-        var battery = new byte[2];
-        battery[0] = Hidv1BatteryReport;
-        if (!connection.GetFeature(battery) || ParseHidv1Byte(battery, Hidv1BatteryReport) is not { } percent || percent > 100)
+        // Two-byte GET_REPORT buffers ([id][value]), as JBL's own software reads them. Dongles that declare 64-byte
+        // feature reports (Quantum 800, 810, 910) may refuse a short buffer, so a full-length one is tried next.
+        int? Get(byte reportId)
+        {
+            foreach (var length in new[] { 2, collection.FeatureLength })
+            {
+                var report = new byte[length];
+                report[0] = reportId;
+                if (connection.GetFeature(report) && ParseHidv1Byte(report, reportId) is { } value)
+                    return value;
+            }
             return null;
-        return new HidBatteryReading(percent, Kind: DeviceKind.Headset);
+        }
+
+        if (Get(Hidv1LinkReport) != 1)
+            return null; // dongle present, headset off
+        return Get(Hidv1BatteryReport) is { } percent && IsHidv1Level(percent)
+            ? new HidBatteryReading(percent, Kind: DeviceKind.Headset)
+            : null;
     }
+
+    /// <summary>True for a level a HIDV1 headset can report: 0 means it has not measured the battery yet.</summary>
+    public static bool IsHidv1Level(int percent) => percent is >= 1 and <= 100;
 
     /// <summary>The one-byte value of a HIDV1 feature report, or null when another report id answered.</summary>
     public static int? ParseHidv1Byte(ReadOnlySpan<byte> report, byte reportId) =>
@@ -169,7 +186,9 @@ public sealed class JblQuantumProtocol : IHidBatteryProtocol
     private static HidCollectionInfo? FindCollection(HidReceiver receiver, Model model) =>
         model.Generation == Generation.Hidv3
             ? receiver.Collections.FirstOrDefault(c => c.UsagePage == 0xFF12 && c.FeatureLength >= 11 && c.InputLength >= 16)
-            : receiver.Collections.FirstOrDefault(c =>
-                c.InterfaceNumber == model.Interface && c.FeatureLength >= 2 &&
-                (!model.GenericDesktopUsage0 || c.Is(0x01, 0x00)));
+            : receiver.Collections
+                .Where(c => c.InterfaceNumber == model.Interface && c.FeatureLength >= 2 &&
+                            (!model.GenericDesktopUsage0 || c.Is(0x01, 0x00)))
+                .OrderBy(c => c.UsagePage == model.PreferredPage ? 0 : 1)
+                .FirstOrDefault();
 }

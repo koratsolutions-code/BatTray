@@ -268,7 +268,12 @@ public class HeadsetProtocolTests
         report[0] = 0x07;
         byte[] answer = [0x05, 0x5B, 0x07, 0x00, 0xD6, 0x0C, 0x00, 0x00, 68];
         answer.CopyTo(report, 10);
+        report[1] = 16; // valid bytes after the three header bytes
         Assert.Equal(68, AudezeMaxwellProtocol.FindLevel(report));
+
+        report[1] = 0; // headset off: the old answer is still in the buffer
+        Assert.Null(AudezeMaxwellProtocol.FindLevel(report));
+        report[1] = 16;
 
         report[18] = 0xC8; // 200: not a percentage
         Assert.Null(AudezeMaxwellProtocol.FindLevel(report));

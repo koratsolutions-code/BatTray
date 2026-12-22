@@ -4,7 +4,7 @@ using BatTray.Core.Models;
 namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
-/// ASUS ROG wireless keyboards and mice (receiver or cable), the ROG Omni Receiver (0B05:1ACE), the ROG Pelta /
+/// ASUS ROG, TUF, TX and ProArt wireless keyboards and mice (receiver or cable), the ROG Omni Receiver (0B05:1ACE), the ROG Pelta /
 /// Delta II headsets and the ROG Cetra Open Wireless earbuds.
 /// </summary>
 /// <remarks>
@@ -35,8 +35,9 @@ public sealed class RogProtocol : IHidBatteryProtocol
     /// <param name="ReportId">0 = unnumbered receiver/cable channel; 2 or 3 = Omni-style channel.</param>
     /// <param name="Interface">USB interface, or -1 for any vendor collection.</param>
     /// <param name="CollectionTag">Required "colNN" tag in the interface path, or null.</param>
+    /// <param name="ReadsCharging">False when the charging byte is not known to mean anything on this model.</param>
     public sealed record Model(ushort ProductId, string Name, DeviceKind Kind, byte ReportId, int Interface,
-        string? CollectionTag, int Offset, int Scale);
+        string? CollectionTag, int Offset, int Scale, bool ReadsCharging = true);
 
     private const DeviceKind Kb = DeviceKind.Keyboard;
     private const DeviceKind Ms = DeviceKind.Mouse;
@@ -107,12 +108,27 @@ public sealed class RogProtocol : IHidBatteryProtocol
         new(0x1949, "ROG Strix Impact II Wireless", Ms, 0, 0, null, 5, 25),
         new(0x1947, "ROG Strix Impact II Wireless", Ms, 0, 0, null, 5, 25),
         new(0x1AD7, "ROG Strix Impact III Wireless", Ms, 3, 2, "col03", 5, 1),
+
+        // TUF, TX, MD200 and ProArt mice (G-Helper's list). The first and the MD200 may run on replaceable cells.
+        new(0x19F4, "TUF Gaming M4 Wireless", Ms, 0, 0, null, 5, 1, ReadsCharging: false),
+        new(0x1A8D, "ASUS TX Gaming Mouse", Ms, 0, 0, null, 5, 1),
+        new(0x1AF5, "ASUS TX Gaming Mini", Ms, 0, 0, null, 5, 1),
+        new(0x1AF3, "ASUS TX Gaming Mini", Ms, 0, 0, null, 5, 1),
+        new(0x1C57, "TUF Gaming Mini Miku Edition", Ms, 0, 0, null, 5, 1),
+        new(0x1C56, "TUF Gaming Mini Miku Edition", Ms, 0, 0, null, 5, 1),
+        new(0x1C5A, "ASUS TX Gaming Mini Miku Edition", Ms, 0, 0, null, 5, 1),
+        new(0x1A24, "ASUS MD200", Ms, 0, 2, null, 5, 1, ReadsCharging: false),
+        new(0x1CD3, "ASUS ProArt Mouse MD301", Ms, 0, 3, null, 5, 1),
+        new(0x1CD5, "ASUS ProArt Mouse MD301", Ms, 0, 3, null, 5, 1),
     ];
 
     private static readonly Dictionary<ushort, string> Headsets = new()
     {
         [0x1B84] = "ROG Pelta",
+        [0x1B82] = "ROG Pelta", // on its cable (HidDongleBatteryProvider shows both as one)
         [0x1AFA] = "ROG Delta II",
+        [0x1D41] = "ROG Delta II",
+        [0x1E6B] = "ROG Delta II", // Phantom Blade Zero edition
     };
 
     public string Name => "ASUS ROG";
@@ -175,7 +191,8 @@ public sealed class RogProtocol : IHidBatteryProtocol
             return new HidBatteryReading(level <= 100 ? level : null, reply[9] == 1, model.Name, model.Kind);
         }
         var value = reply[model.Offset] * model.Scale;
-        return new HidBatteryReading(value is > 0 and <= 100 ? value : null, reply[10] != 0, model.Name, model.Kind);
+        bool? charging = model.ReadsCharging ? reply[10] != 0 : null;
+        return new HidBatteryReading(value is > 0 and <= 100 ? value : null, charging, model.Name, model.Kind);
     }
 
     /// <summary>Product ids listed in an Omni Receiver's pairing reply (byte 0 = report id 01).</summary>

@@ -5,7 +5,8 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// AULA (F75, F87 Pro, F99), MCHOSE (K87, K99 V2, G75 Pro, X75 …) and Redragon Horus Pro wireless keyboards on the
-/// "BY" 2.4 GHz receivers 3554:FA09, 3554:FB40 and 41E4:2001, plus MCHOSE's 05AC:024F receiver.
+/// "BY" 2.4 GHz receivers 3554:FA09, 3554:FB40, 41E4:2001 and 41E4:2004, plus MCHOSE's 05AC:024F receiver; VGN V98 Pro
+/// V3, V87 V2, N75 V2 and V108, and the receiver of the iLovBee B75.
 /// </summary>
 /// <remarks>
 /// <para>Vendor collection with usage 0x0002 on page 0xFF02 or 0xFF04 and 20-byte input/output reports. Frames are
@@ -23,7 +24,10 @@ namespace BatTray.Core.Hid.Protocols;
 /// receiver that has never answered is asked less and less often.</para>
 /// <para>Sources: github.com/PyFlat/Device-Battery-Info, github.com/deepan-alve/womier-l65-linux,
 /// github.com/ushineko/sanshoku issue 36, MCHOSE's M HUB web driver as documented in
-/// github.com/wushuai0802/myfinder-device-battery (upstream-protocols.md); cross-checked with BatteryHub's notes.</para>
+/// github.com/wushuai0802/myfinder-device-battery (upstream-protocols.md); cross-checked with BatteryHub's notes. The VGN
+/// and iLovBee receivers come from github.com/qu1ncky/BatteryTray, with owners' captures of 258A:024F and 258A:01BB.
+/// Their vendor ids are shared with unrelated devices, so the report lengths must match exactly, and they are asked
+/// every five minutes only.</para>
 /// </remarks>
 public sealed class AulaKeyboardProtocol : IHidBatteryProtocol
 {
@@ -42,8 +46,22 @@ public sealed class AulaKeyboardProtocol : IHidBatteryProtocol
         (0x3554, 0xFA09),
         (0x3554, 0xFB40),
         (0x41E4, 0x2001),
+        (0x41E4, 0x2004),
         (AppleVendorId, 0x024F),
     ];
+
+    /// <summary>Receivers on shared vendor ids: exact report lengths required, asked less often, named here.</summary>
+    private static readonly Dictionary<(ushort Vid, ushort Pid), string> SharedReceivers = new()
+    {
+        [(0x258A, 0x024F)] = "VGN V98 Pro V3",
+        [(0x258A, 0x027F)] = "VGN V98 Pro V3",
+        [(0x258A, 0x027B)] = "VGN V87 V2",
+        [(0x391D, 0x2A01)] = "VGN N75 V2",
+        [(0x391D, 0x2A02)] = "VGN V108",
+        [(0x258A, 0x01BB)] = "Wireless keyboard", // iLovBee B75 and other brands
+    };
+
+    private readonly AskThrottle _sharedThrottle = new(TimeSpan.FromMinutes(5));
 
     /// <summary>M HUB's model codes (the six bytes answered to command 0x05).</summary>
     public static IReadOnlyList<(byte[] Code, string Name)> Models { get; } =
@@ -75,7 +93,8 @@ public sealed class AulaKeyboardProtocol : IHidBatteryProtocol
     public string Name => "AULA/MCHOSE keyboard";
 
     public bool CanHandle(HidReceiver receiver) =>
-        Receivers.Contains((receiver.VendorId, receiver.ProductId)) && FindCollection(receiver) is not null;
+        (Receivers.Contains((receiver.VendorId, receiver.ProductId)) || SharedReceivers.ContainsKey((receiver.VendorId, receiver.ProductId))) &&
+        FindCollection(receiver) is not null;
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
     {
@@ -86,6 +105,20 @@ public sealed class AulaKeyboardProtocol : IHidBatteryProtocol
         var now = DateTime.UtcNow;
         if (!backoff.ShouldAsk(now))
             return [];
+
+        if (SharedReceivers.TryGetValue((receiver.VendorId, receiver.ProductId), out var sharedName))
+        {
+            if (!_sharedThrottle.TryAsk(receiver.Id))
+                return [];
+            var frame = await ExchangeAsync(collection, BatteryCommand, BatteryDeadline, cancellationToken);
+            if (frame is null || ParseBattery(frame) is not { } level)
+            {
+                backoff.Missed(DateTime.UtcNow);
+                return [];
+            }
+            backoff.Answered();
+            return [level with { Name = sharedName }];
+        }
 
         var apple = receiver.VendorId == AppleVendorId;
         var product = receiver.Product ?? string.Empty;
@@ -217,6 +250,12 @@ public sealed class AulaKeyboardProtocol : IHidBatteryProtocol
 
     private static HidCollectionInfo? FindCollection(HidReceiver receiver)
     {
+        if (SharedReceivers.ContainsKey((receiver.VendorId, receiver.ProductId)))
+        {
+            return receiver.Collections.FirstOrDefault(c =>
+                c.Is(0xFF02, 0x0002) && c.InputLength == FrameLength && c.OutputLength == FrameLength);
+        }
+
         if (receiver.VendorId != AppleVendorId)
         {
             return receiver.Collections.FirstOrDefault(c =>

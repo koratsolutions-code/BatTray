@@ -10,8 +10,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// <para><b>Passive VT status</b> (nothing is sent): report 0x07 = <c>07 [conn] [dpi gear] [x dpi LE] [y dpi LE] [state] [%]
 /// … [mouse pid LE at 13..14]</c>; the low nibble of byte 1 is 0 receiver / 1 Bluetooth / 2 cable, state 1 = discharging,
 /// 2 or 3 = charging, and level 0 = not measured yet. In the receiver's 19-byte report, bit 7 of byte 18 = the mouse is
-/// linked. The input report is 16 or 19 bytes (13 on some VT3 Max Gen 2 receivers, 1417 only). Legacy firmware
-/// (VT3 Pro 1215/4415, VT1 Pro Max 1233/4433, VT3 Pro Max receiver 1244) pushes <c>BB B0 [mode] [dpi lo] [dpi hi]
+/// linked. The input report is 13 to 19 bytes. Legacy firmware (VT3 Pro 1215/4415, VT1 Pro Max 1233/4433, VT9 Pro
+/// 1205/4405, receivers of the VT3 Pro Max 1244 and VT9 Air 1200) pushes <c>BB B0 [mode] [dpi lo] [dpi hi]
 /// [state] [%]</c>, where 0x7F while charging means "unknown". Sources: the official Rapoo Hub web driver
 /// (hub.rapoo.cn, VT_nrf54L decoder), github.com/PyFlat/Device-Battery-Info (RapooProtocol.cs),
 /// github.com/zbndev/rapoo_battery and github.com/Nuitfanee/ClickSync; cross-checked with BatteryHub's notes, which
@@ -49,13 +49,74 @@ public sealed class RapooProtocol : IHidBatteryProtocol
         (0x4618, 0x1418, "Rapoo VT9 Max"),
         (0x4415, 0x1215, "Rapoo VT3 Pro"),
         (0x4433, 0x1233, "Rapoo VT1 Pro Max"),
+        (0x4405, 0x1205, "Rapoo VT9 Pro"),
+        // Second generation (added in 1.2.0).
+        (0x46A1, 0x14A1, "Rapoo VT0 Air Max"),
+        (0x464A, 0x144A, "Rapoo VT0 Max Master"),
+        (0x4B0A, 0x1B0A, "Rapoo VT1S Max V2"),
+        (0x466A, 0x146A, "Rapoo VT1S V2"),
+        (0x4B12, 0x1B12, "Rapoo VT2 Air Max V2"),
+        (0x4675, 0x1475, "Rapoo VT2 Max Master V2"),
+        (0x4B09, 0x1B09, "Rapoo VT2 Max V2"),
+        (0x4668, 0x1468, "Rapoo VT2 V2"),
+        (0x46A4, 0x14A4, "Rapoo VT2K Max"),
+        (0x4B13, 0x1B13, "Rapoo VT2S Air Max V2"),
+        (0x4676, 0x1476, "Rapoo VT2S Max Master V2"),
+        (0x4B04, 0x1B04, "Rapoo VT2S Max V2"),
+        (0x465D, 0x145D, "Rapoo VT2S V2"),
+        (0x4B0C, 0x1B0C, "Rapoo VT3 Air Max V2"),
+        (0x466D, 0x146D, "Rapoo VT3 Max Master V2"),
+        (0x46A5, 0x14A5, "Rapoo VT3 Pro V2"),
+        (0x4662, 0x1462, "Rapoo VT3 V2"),
+        (0x46A2, 0x14A2, "Rapoo VT3S Air Max"),
+        (0x4B0D, 0x1B0D, "Rapoo VT3S Air Max V2"),
+        (0x464B, 0x144B, "Rapoo VT3S Max Master"),
+        (0x466E, 0x146E, "Rapoo VT3S Max Master V2"),
+        (0x4B07, 0x1B07, "Rapoo VT3S Max V2"),
+        (0x46A6, 0x14A6, "Rapoo VT3S Pro V2"),
+        (0x4664, 0x1464, "Rapoo VT3S V2"),
+        (0x4B14, 0x1B14, "Rapoo VT4 Air Max V2"),
+        (0x4677, 0x1477, "Rapoo VT4 Max Master V2"),
+        (0x4B03, 0x1B03, "Rapoo VT4 Max V2"),
+        (0x465B, 0x145B, "Rapoo VT4 V2"),
+        (0x4651, 0x1451, "Rapoo VT6"),
+        (0x4652, 0x1452, "Rapoo VT6 Max"),
+        (0x4B0E, 0x1B0E, "Rapoo VT7 Air Max V2"),
+        (0x4670, 0x1470, "Rapoo VT7 Max Master V2"),
+        (0x4B05, 0x1B05, "Rapoo VT7 Max V2"),
+        (0x46A7, 0x14A7, "Rapoo VT7 Pro V2"),
+        (0x4660, 0x1460, "Rapoo VT7 V2"),
+        (0x4B0F, 0x1B0F, "Rapoo VT7S Air Max V2"),
+        (0x4671, 0x1471, "Rapoo VT7S Max Master V2"),
+        (0x4B02, 0x1B02, "Rapoo VT7S Max V2"),
+        (0x46A8, 0x14A8, "Rapoo VT7S Pro V2"),
+        (0x4659, 0x1459, "Rapoo VT7S V2"),
+        (0x4B15, 0x1B15, "Rapoo VT8 Air Max V2"),
+        (0x4678, 0x1478, "Rapoo VT8 Max Master V2"),
+        (0x4B0B, 0x1B0B, "Rapoo VT8 Max V2"),
+        (0x466C, 0x146C, "Rapoo VT8 V2"),
+        (0x4B10, 0x1B10, "Rapoo VT9 Air Max V2"),
+        (0x4673, 0x1473, "Rapoo VT9 Max Master V2"),
+        (0x4B08, 0x1B08, "Rapoo VT9 Max V2"),
+        (0x46A9, 0x14A9, "Rapoo VT9 Pro V2"),
+        (0x4666, 0x1466, "Rapoo VT9 V2"),
+        (0x4B11, 0x1B11, "Rapoo VT9S Air Max V2"),
+        (0x4674, 0x1474, "Rapoo VT9S Max Master V2"),
+        (0x4B01, 0x1B01, "Rapoo VT9S Max V2"),
+        (0x46AA, 0x14AA, "Rapoo VT9S Pro V2"),
+        (0x4653, 0x1453, "Rapoo VT9S V2"),
     ];
 
-    /// <summary>Products whose firmware pushes the legacy 7-byte BB B0 report.</summary>
-    private static readonly HashSet<ushort> LegacyStatusProducts = [0x1215, 0x4415, 0x1233, 0x4433, 0x1244];
+    /// <summary>Receivers without a known cable id. 1214 is a generic one: the report itself names the mouse.</summary>
+    private static readonly Dictionary<ushort, string> ReceiverOnlyNames = new()
+    {
+        [0x1244] = "Rapoo VT3 Pro Max",
+        [0x1200] = "Rapoo VT9 Air",
+        [0x1214] = "Rapoo wireless mouse",
+    };
 
-    /// <summary>The receiver whose firmware revision exposes a 13-byte status collection.</summary>
-    private const ushort ShortStatusReceiver = 0x1417;
+    /// <summary>Products whose firmware pushes the legacy 7-byte BB B0 report.</summary>
+    private static readonly HashSet<ushort> LegacyStatusProducts = [0x1215, 0x4415, 0x1233, 0x4433, 0x1244, 0x1205, 0x4405, 0x1200];
 
     /// <summary>Length of the receiver report whose last byte carries the link flag.</summary>
     private const int LinkFlagLength = 19;
@@ -118,13 +179,14 @@ public sealed class RapooProtocol : IHidBatteryProtocol
             return [];
 
         var identity = status.MousePid ?? receiver.ProductId;
-        var name = ModelName(identity) ?? (receiver.ProductId == 0x1244 ? "Rapoo VT3 Pro Max" : null);
+        var name = ModelName(identity) ?? ModelName(receiver.ProductId);
         return [status.Reading with { Name = name, Kind = DeviceKind.Mouse }];
     }
 
     /// <summary>Model name for a cable or receiver product id, or null when the table does not know it.</summary>
     public static string? ModelName(ushort productId) =>
-        PassiveModels.FirstOrDefault(m => m.Cable == productId || m.Receiver == productId).Name;
+        PassiveModels.FirstOrDefault(m => m.Cable == productId || m.Receiver == productId).Name
+        ?? ReceiverOnlyNames.GetValueOrDefault(productId);
 
     /// <summary>True for a product id of the passive VT table or the legacy list.</summary>
     public static bool IsPassiveProduct(ushort productId) =>
@@ -198,11 +260,12 @@ public sealed class RapooProtocol : IHidBatteryProtocol
         if (!IsPassiveProduct(pid))
             return null;
         // The other vendor collections are for configuration and firmware updates: never opened.
-        return receiver.Collections.FirstOrDefault(c =>
-            c.Is(0xFF00, 0x0002) &&
-            (LegacyStatusProducts.Contains(pid)
-                ? c.InputLength == 7
-                : c.InputLength is 16 or 19 || (c.InputLength == 13 && pid == ShortStatusReceiver)));
+        // The longer reports also say whether the mouse is linked and which one it is.
+        return receiver.Collections
+            .Where(c => c.Is(0xFF00, 0x0002) &&
+                        (LegacyStatusProducts.Contains(pid) ? c.InputLength == 7 : c.InputLength is 13 or 15 or 16 or 19))
+            .OrderByDescending(c => c.InputLength)
+            .FirstOrDefault();
     }
 
     public static byte[] BuildRequest(int outputLength)

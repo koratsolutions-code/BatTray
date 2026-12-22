@@ -94,7 +94,7 @@ public class GamingMiceBProtocolTests
 
         var p = new VaxeeProtocol();
         Assert.True(p.CanHandle(Receiver(Coll(0x3057, 0x2002, 0xFF05, 0x0001, featLen: 64))));
-        Assert.False(p.CanHandle(Receiver(Coll(0x3057, 0x1003, 0xFF05, 0x0001, featLen: 64))));
+        Assert.False(p.CanHandle(Receiver(Coll(0x3057, 0x1014, 0xFF05, 0x0001, featLen: 64))));
         Assert.False(p.CanHandle(Receiver(Coll(0x3057, 0x1002, 0xFF05, 0x0002, featLen: 64))));
     }
 
@@ -408,7 +408,7 @@ public class GamingMiceBProtocolTests
 
         var p = new XentaProtocol();
         Assert.True(p.CanHandle(Receiver(Coll(0x1D57, 0xFA65, 0x000A, 0x0000, inLen: 5, iface: 2))));
-        Assert.False(p.CanHandle(Receiver(Coll(0x1D57, 0xFA61, 0x000A, 0x0000, inLen: 5, iface: 2))));
+        Assert.False(p.CanHandle(Receiver(Coll(0x1D57, 0xFA62, 0x000A, 0x0000, inLen: 5, iface: 2))));
         Assert.False(p.CanHandle(Receiver(Coll(0x1D57, 0xFA65, 0xFF00, 0x0000, inLen: 5, iface: 2))));
     }
 

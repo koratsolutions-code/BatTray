@@ -397,7 +397,8 @@ public class ExistingBrandsExtensionTests
         Assert.True(new RapooProtocol().CanHandle(Device(0x1417, 19)));
         Assert.True(new RapooProtocol().CanHandle(Device(0x1414, 16)));
         Assert.True(new RapooProtocol().CanHandle(Device(0x1417, 13)));
-        Assert.False(new RapooProtocol().CanHandle(Device(0x1414, 13))); // 13 bytes only on 1417
+        Assert.True(new RapooProtocol().CanHandle(Device(0x1414, 13)));
+        Assert.False(new RapooProtocol().CanHandle(Device(0x1414, 9)));  // not a status length
         Assert.True(new RapooProtocol().CanHandle(Device(0x1233, 7)));
         Assert.False(new RapooProtocol().CanHandle(Device(0x1417, 7)));  // BB layout only on legacy products
         Assert.False(new RapooProtocol().CanHandle(Device(0x9999, 19))); // unknown product

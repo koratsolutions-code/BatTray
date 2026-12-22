@@ -2,7 +2,7 @@ using BatTray.Core.Models;
 
 namespace BatTray.Core.Hid.Protocols;
 
-/// <summary>MCHOSE V9 Pro 2 headset on its 2.4 GHz dongle (3837:6011), M HUB's "MC" headset protocol.</summary>
+/// <summary>MCHOSE V9 Pro 2 (3837:6011) and R9 (3837:6013) headsets on their 2.4 GHz dongle, M HUB's "MC" protocol.</summary>
 /// <remarks>
 /// <para>
 /// Vendor collection 0xFF07/0x0222, report 0x55 (64-byte reports). Frame after the report id:
@@ -15,8 +15,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// </para>
 /// <para>
 /// Source: MCHOSE's M HUB web driver (MC headset frames: createReadBatteryCommand / parseBatteryResponse);
-/// cross-checked with BatteryHub's notes, which report a hardware test on the V9 Pro 2. The R9 (3837:6013) uses
-/// the same protocol in M HUB but is untested and therefore not included.
+/// cross-checked with BatteryHub's notes, which report a hardware test on the V9 Pro 2, and with HaloBattery's, which
+/// hold a reply of a real R9.
 /// </para>
 /// </remarks>
 public sealed class MchoseHeadsetProtocol : IHidBatteryProtocol
@@ -27,7 +27,7 @@ public sealed class MchoseHeadsetProtocol : IHidBatteryProtocol
     private const byte Version = 0x01;
     private const byte ReadBattery = 0x0B;
     private const byte BatteryNotification = 0x22;
-    private static readonly HashSet<ushort> Products = [0x6011];
+    private static readonly HashSet<ushort> Products = [0x6011, 0x6013];
 
     public string Name => "MCHOSE headset";
 

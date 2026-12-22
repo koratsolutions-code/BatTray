@@ -187,9 +187,12 @@ public sealed class GalaxyBudsBatteryProvider(TimeProvider? timeProvider = null)
 
     public override string Name => "Galaxy Buds";
 
-    /// <summary>Earbuds named "…Buds…" that are not another brand handled elsewhere.</summary>
+    /// <summary>
+    /// Earbuds named "…Buds…" that are not another brand handled elsewhere, and the Galaxy Buds On ("Galaxy Able").
+    /// </summary>
     public static bool LooksLikeGalaxyBuds(string name) =>
-        name.Contains("buds", StringComparison.OrdinalIgnoreCase) &&
+        (name.Contains("buds", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("galaxy able", StringComparison.OrdinalIgnoreCase)) &&
         !NothingEarBatteryProvider.LooksLikeNothingEar(name) &&
         !name.Contains("pixel", StringComparison.OrdinalIgnoreCase);
 

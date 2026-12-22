@@ -4,20 +4,21 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// MCHOSE mice of the newer Nordic family (M HUB "new mouse" group): K7 V2 Ultra+ on its 2.4 GHz receiver
-/// (3837:1014) or USB cable (3837:4028), and the receivers M HUB groups with it (3837:1016, 1018, 102C, 102D).
+/// (3837:1014) or USB cable (3837:4028), and the receivers (3837:1016, 1018, 102C, 102D) and cables (3837:4026–402A,
+/// 4030–4038) that M HUB groups with it.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Vendor collection 0xFF01 (or 0xFF0B), report 0x4D. Read request "device info" (command 0x0900):
 /// <c>4D 01 01 00 00 09 00 00 x</c>, where <c>x</c> is the XOR of bytes 2–7. The reply has the same 8-byte header
 /// (byte 3 = data length), the data, then the XOR of bytes 2 to 7 + length. Data bytes 0–1 = vendor id 0x3837,
-/// byte 10 = link (0 = mouse not linked), byte 11 = 1 while charging, byte 12 = percent. With the mouse off the
+/// byte 10 = link (0 = mouse not linked), byte 11 = 1 while charging, byte 12 = percent (0 = not linked). With the mouse off the
 /// receiver answers with a one-byte data block, which means "asleep".
 /// </para>
 /// <para>
 /// Source: MCHOSE's M HUB web driver (readDeviceInfo, command 0x0900) and HifumiDaisuki01/MchoseBatteryTray
 /// (PROTOCOL.md); cross-checked with BatteryHub's notes, which report hardware tests on 3837:1014 and 3837:4028
-/// only — the other receiver ids are untested.
+/// only — the other ids are untested.
 /// </para>
 /// </remarks>
 public sealed class MchoseModernProtocol : IHidBatteryProtocol
@@ -27,7 +28,9 @@ public sealed class MchoseModernProtocol : IHidBatteryProtocol
     public const ushort DeviceInfoCommand = 0x0900;
     private const int DataStart = 8;
     private const int DeviceInfoLength = 14;
-    private static readonly HashSet<ushort> Products = [0x1014, 0x1016, 0x1018, 0x102C, 0x102D, 0x4028];
+    private static readonly HashSet<ushort> Products = [0x1014, 0x1016, 0x1018, 0x102C, 0x102D,
+        0x4026, 0x4027, 0x4028, 0x4029, 0x402A,
+        0x4030, 0x4031, 0x4032, 0x4033, 0x4034, 0x4035, 0x4036, 0x4037, 0x4038];
 
     public string Name => "MCHOSE (M HUB mouse)";
 
@@ -86,7 +89,7 @@ public sealed class MchoseModernProtocol : IHidBatteryProtocol
         var data = reply.Slice(DataStart, length);
         if ((data[0] | data[1] << 8) != VendorId)
             return false;
-        if (data[10] == 0)
+        if (data[10] == 0 || (data[12] == 0 && data[11] != 0x01))
             return true; // not linked
         if (data[12] > 100)
             return false;
@@ -103,7 +106,10 @@ public sealed class MchoseModernProtocol : IHidBatteryProtocol
         return x;
     }
 
+    /// <summary>The configuration channel FF01, or FF0B — never its usage 0104, which is the firmware update channel.</summary>
     private static HidCollectionInfo? FindCollection(HidReceiver receiver) =>
-        receiver.Collections.FirstOrDefault(c =>
-            c.UsagePage is 0xFF01 or 0xFF0B && c.OutputLength >= 64 && c.InputLength >= 21);
+        receiver.Collections
+            .Where(c => (c.UsagePage == 0xFF01 || (c.UsagePage == 0xFF0B && c.Usage != 0x0104)) && c.OutputLength >= 64 && c.InputLength >= 21)
+            .OrderBy(c => c.UsagePage)
+            .FirstOrDefault();
 }

@@ -10,7 +10,7 @@ namespace BatTray.Core.Hid.Protocols;
 ///   <item><b>Bragi</b> (newer mice, keyboards, Slipstream receivers, headsets): GET property 0x0F
 ///         (battery, 0–1000), 0x10 (charge state) and 0x12 (paired product id) on the vendor collection.
 ///         Only GET (0x02) is used; the device is never switched into software mode.</item>
-///   <item><b>Compx</b> mice (Sabre V2 Pro Ultralight Wireless): 17-byte report 0x08 on FF02:0002, command 0x03
+///   <item><b>Compx</b> mice (Sabre V2 Pro Ultralight, MG and CF): 17-byte report 0x08 on FF02:0002, command 0x03
 ///         (link state) and 0x04 (battery), additive checksum.</item>
 /// </list>
 /// </summary>
@@ -66,7 +66,15 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
     private static readonly Dictionary<ushort, string> CompxMice = new()
     {
         [0x2B2A] = "Corsair Sabre V2 Pro Ultralight",
+        [0x2B28] = "Corsair Sabre V2 Pro Ultralight",
+        [0x2B34] = "Corsair Sabre V2 Pro MG",
+        [0x2B29] = "Corsair Sabre V2 Pro MG",
+        [0x2B35] = "Corsair Sabre V2 Pro CF",
+        [0x2B25] = "Corsair Sabre V2 Pro CF",
     };
+
+    /// <summary>Compx mice on their USB cable: there is no radio link to ask about.</summary>
+    private static readonly HashSet<ushort> CompxCables = [0x2B28, 0x2B29, 0x2B25];
 
     /// <summary>Devices recognised behind a receiver by the product id they report (property 0x12).</summary>
     private static readonly Dictionary<ushort, (string Name, DeviceKind Kind)> PairedProducts = new()
@@ -257,9 +265,12 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
 
     private static async Task<IReadOnlyList<HidBatteryReading>> ReadCompxAsync(HidReceiver receiver, HidCollectionInfo collection, CancellationToken ct)
     {
-        var link = await CompxQueryAsync(collection, CompxCommandLink, ct);
-        if (link is not null && link[6] == 0)
-            return []; // receiver reports the mouse offline
+        if (!CompxCables.Contains(receiver.ProductId))
+        {
+            var link = await CompxQueryAsync(collection, CompxCommandLink, ct);
+            if (link is not null && link[6] == 0)
+                return []; // receiver reports the mouse offline
+        }
 
         // Some firmware does not implement the link query: the battery query decides.
         var battery = await CompxQueryAsync(collection, CompxCommandBattery, ct);
@@ -292,9 +303,14 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
     public static bool IsCompxReply(ReadOnlySpan<byte> f, byte command) =>
         f.Length >= CompxLength && f[0] == CompxReport && f[1] == command && f[16] == CompxChecksum(f);
 
-    /// <summary>Compx battery reply: [6] = %, [7] ≠ 0 charging, [8..9] = millivolts.</summary>
+    /// <summary>
+    /// Compx battery reply: [2] = 0 when accepted, [6] = %, [7] ≠ 0 charging, [8..9] = millivolts. 0 % on battery is the
+    /// receiver answering for a mouse that is off.
+    /// </summary>
     public static HidBatteryReading? ParseCompxBattery(ReadOnlySpan<byte> f) =>
-        IsCompxReply(f, CompxCommandBattery) && f[6] <= 100 ? new HidBatteryReading(f[6], f[7] != 0) : null;
+        IsCompxReply(f, CompxCommandBattery) && f[2] == 0 && f[6] <= 100 && (f[6] > 0 || f[7] != 0)
+            ? new HidBatteryReading(f[6], f[7] != 0)
+            : null;
 
     // ---- Collections ----
 

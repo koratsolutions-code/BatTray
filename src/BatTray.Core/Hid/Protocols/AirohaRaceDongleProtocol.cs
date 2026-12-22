@@ -3,8 +3,8 @@ using BatTray.Core.Models;
 namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
-/// Headsets whose USB dongle is an Airoha part answering Airoha's RACE protocol: AKG N9 Hybrid (0ECB:20D9) and
-/// ENDORFY Viro Wireless (3738:0072).
+/// Headsets whose USB dongle is an Airoha part answering Airoha's RACE protocol: AKG N9 Hybrid (0ECB:20D9), ENDORFY
+/// Viro Wireless (3738:0072), Skullcandy PLYR (34F0:3210) and Crusher PLYR 720 (34F0:5310).
 /// </summary>
 /// <remarks>
 /// Vendor collection FF13:0001, 62-byte reports.
@@ -20,6 +20,7 @@ namespace BatTray.Core.Hid.Protocols;
 /// Only this single read-only query is sent. Sources: HeadsetControl (lib/devices/audeze_maxwell.hpp) and the
 /// Headroom project (patalbansishashank/Headroom, bin/headroom_race.py), which send the same packet to other
 /// Airoha dongles; cross-checked with BatteryHub's notes (AKG N9 Hybrid tested there, ENDORFY Viro untested).
+/// Skullcandy: github.com/HeyOkay/HaloBattery (an owner's reading of the PLYR) and github.com/qu1ncky/BatteryTray.
 /// </remarks>
 public sealed class AirohaRaceDongleProtocol : IHidBatteryProtocol
 {
@@ -40,6 +41,8 @@ public sealed class AirohaRaceDongleProtocol : IHidBatteryProtocol
     [
         new(0x0ECB, 0x20D9, "AKG N9 Hybrid", 3),
         new(0x3738, 0x0072, "ENDORFY Viro Wireless", null),
+        new(0x34F0, 0x3210, "Skullcandy PLYR", null),
+        new(0x34F0, 0x5310, "Skullcandy Crusher PLYR 720", null),
     ];
 
     public static byte[] Request => [RequestReportId, 0x07, 0x80, RaceHead, 0x5A, 0x03, 0x00, 0xD6, 0x0C, 0x00];
@@ -111,7 +114,8 @@ public sealed class AirohaRaceDongleProtocol : IHidBatteryProtocol
             if (length < 2 || i + 4 + length > end)
                 break;
             var id = report[i + 4] | (report[i + 5] << 8);
-            if (report[i + 1] == RaceIndication && id == BatteryCommand && length >= 5 && report[i + 6] == 0 && report[i + 8] <= 100)
+            if (report[i + 1] == RaceIndication && id == BatteryCommand && length >= 5 && report[i + 6] == 0 &&
+                report[i + 8] is >= 1 and <= 100) // 0 is what a headset reports just after it is switched on
                 percent = report[i + 8];
             i += 4 + length;
         }

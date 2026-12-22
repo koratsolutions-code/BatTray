@@ -4,7 +4,7 @@ namespace BatTray.Core.Hid.Protocols;
 
 /// <summary>
 /// Wireless mice on the Sino Wealth "0x83 status" firmware that <see cref="SinoWealthAuroraProtocol"/> does not
-/// cover: the other Glorious models (Model D / O- / D- Wireless, Model O 2, Model D 2 PRO), Hitscan Hyperlight X / N
+/// cover: the other Glorious models (Model D / O- / D- Wireless, Model O 2, the PRO and Series One / 2 PRO mice), Hitscan Hyperlight X / N
 /// on their cables, G-Wolves models on this firmware, and the WLMouse YING 8K receiver.
 /// </summary>
 /// <remarks>
@@ -129,6 +129,11 @@ public sealed class GloriousFamilyProtocol : IHidBatteryProtocol
         Add(GloriousVid, "Glorious Model D- Wireless", (0x2025, false), (0x2014, true));
         Add(GloriousVid, "Glorious Model O 2 Wireless", (0x2033, false));
         Add(GloriousVid, "Glorious Model D 2 PRO", (0x2034, false), (0x2036, false), (0x201A, true));
+        Add(GloriousVid, "Glorious Model O PRO", (0x2027, false), (0x2015, true));
+        Add(GloriousVid, "Glorious Series One PRO", (0x2031, false), (0x2018, true));
+        Add(GloriousVid, "Glorious Series 2 PRO", (0x2039, false), (0x201D, true));
+        Add(GloriousVid, "Glorious Model O 2 PRO", (0x2035, false), (0x201B, true), (0x2019, true));
+        Add(GloriousVid, "Glorious Model D 2 PRO 4K/8K", (0x201C, true));
 
         // Hitscan (cables; the Hyperlight receiver 3770:0200 speaks the Kysona protocol).
         Add(HitscanVid, "Hitscan Hyperlight X", (0x0136, true));

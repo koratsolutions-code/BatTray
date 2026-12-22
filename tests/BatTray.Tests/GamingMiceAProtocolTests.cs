@@ -384,12 +384,13 @@ public class GamingMiceAProtocolTests
     }
 
     [Fact]
-    public void Ardor_Gating()
+    public void Ardor_SharesItsReceiverWithTheXentaMice()
     {
-        var p = new ArdorFuryProtocol();
+        var p = new XentaProtocol();
         Assert.True(p.CanHandle(Receiver(Collection(0x1D57, 0xFA60, 0x000A, 0x0000, inLen: 5))));
-        Assert.False(p.CanHandle(Receiver(Collection(0x1D57, 0xFA65, 0x000A, 0x0000, inLen: 5))));
         Assert.False(p.CanHandle(Receiver(Collection(0x1D57, 0xFA60, 0xFF00, 0x0000, inLen: 5))));
+        Assert.False(XentaProtocol.IsStatusFrame([0x03, 0x00, 0x40, 0x33, 0x07])); // decoded by ArdorFuryProtocol instead
+        Assert.True(XentaProtocol.IsStatusFrame([0x03, 0x0E, 0x40, 0x01, 0x64]));
     }
 
     // ---------- Helpers ----------

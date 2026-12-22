@@ -16,6 +16,7 @@ namespace BatTray.Core.Hid.Protocols;
 /// hardware tests of Cloud III Wireless 03F0:0C9D, Haste 2 Core 03F0:0AB5, Haste 2 03F0:0F98, Haste 2 Mini 03F0:0DA0,
 /// Stinger Core 03F0:0A93 / 0A8E and Kingston 0951:1713 / 173F. The pre-read of the Kingston Cloud II dongle and the query
 /// limits of the Cloud Stinger 2 come from the same notes; the latter are confirmed by an owner in HaloBattery's notes.
+/// Cloud Stinger 3 and Cloud Mix 2: github.com/davidsantanaalves/HyperBatteryMonitor. Haste 2 S: OpenMouse's notes.
 /// </remarks>
 public sealed class HyperXProtocol : IHidBatteryProtocol
 {
@@ -51,6 +52,12 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         /// <summary>Cloud III S Wireless: <c>0C 02 03 01 00 cmd</c> → [5] = cmd, [6] = value (FF invalid).</summary>
         Cloud3S,
 
+        /// <summary>Cloud Stinger 3 Wireless: the Cloud III S query; its charge state is not part of any reply.</summary>
+        Stinger3,
+
+        /// <summary>Cloud Mix 2: as <see cref="Stinger3"/>, but a linked headset answers 1 instead of 2.</summary>
+        CloudMix2,
+
         /// <summary>Kingston Cloud II Wireless / Cloud Flight S: fixed 17-byte frame, reply <c>0B ?? BB cmd</c>, [7] = %.</summary>
         CloudIIKingston,
 
@@ -76,8 +83,15 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         new(0x03F0, 0x08BE, "HyperX Cloud Alpha 2 Wireless", DeviceKind.Headset, Family.Alpha2),
         new(0x03F0, 0x05B7, "HyperX Cloud III Wireless", DeviceKind.Headset, Family.Cloud3),
         new(0x03F0, 0x0C9D, "HyperX Cloud III Wireless", DeviceKind.Headset, Family.Cloud3),
+        new(0x03F0, 0x0FCC, "HyperX Cloud III Wireless", DeviceKind.Headset, Family.Cloud3),
         new(0x03F0, 0x069F, "HyperX Cloud II Core Wireless", DeviceKind.Headset, Family.Cloud3),
         new(0x03F0, 0x0995, "HyperX Cloud II Core Wireless", DeviceKind.Headset, Family.Cloud3),
+        // The same headset as 0995 in its second mode (HidDongleBatteryProvider shows both as one).
+        new(0x03F0, 0x0795, "HyperX Cloud II Core Wireless", DeviceKind.Headset, Family.Cloud3),
+        new(0x03F0, 0x01C6, "HyperX Cloud Stinger 3 Wireless", DeviceKind.Headset, Family.Stinger3),
+        new(0x03F0, 0x03C6, "HyperX Cloud Stinger 3 Wireless", DeviceKind.Headset, Family.Stinger3),
+        new(0x03F0, 0x0DC5, "HyperX CloudX Stinger 3 Wireless", DeviceKind.Headset, Family.Stinger3),
+        new(0x03F0, 0x0FAE, "HyperX Cloud Mix 2", DeviceKind.Headset, Family.CloudMix2),
         new(0x03F0, 0x06BE, "HyperX Cloud III S Wireless", DeviceKind.Headset, Family.Cloud3S),
         new(0x03F0, 0x02CC, "HyperX Cloud III S Wireless", DeviceKind.Headset, Family.Cloud3S),
         new(0x03F0, 0x0A93, "HyperX Cloud Stinger Core Wireless", DeviceKind.Headset, Family.StingerCore),
@@ -89,14 +103,17 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         new(0x03F0, 0x0D97, "HyperX Pulsefire Haste 2 Wireless", DeviceKind.Mouse, Family.Haste2),
         new(0x03F0, 0x0F98, "HyperX Pulsefire Haste 2 Wireless", DeviceKind.Mouse, Family.Haste2),
         new(0x03F0, 0x0DA0, "HyperX Pulsefire Haste 2 Mini", DeviceKind.Mouse, Family.Haste2),
+        new(0x03F0, 0x0BB8, "HyperX Pulsefire Haste 2 S", DeviceKind.Mouse, Family.Haste2),
+        new(0x03F0, 0x0AB8, "HyperX Pulsefire Haste 2 S", DeviceKind.Mouse, Family.Haste2),
+        new(0x03F0, 0x06BF, "HyperX Pulsefire Saga Pro", DeviceKind.Mouse, Family.Haste2),
     ];
 
     /// <summary>Stinger Core receivers that may hand back a stale feature report and need re-reads.</summary>
     private static readonly HashSet<(ushort, ushort)> StingerRereadReceivers =
         [(0x03F0, 0x0A93), (0x03F0, 0x0A8E), (0x0951, 0x1713), (0x0951, 0x173F)];
 
-    /// <summary>The Pulsefire Haste 2 Wireless on its USB cable, where the link query always answers "not linked".</summary>
-    private const ushort Haste2Cable = 0x0D97;
+    /// <summary>The Haste 2 Wireless and Haste 2 S on their USB cable, where the link query always answers "not linked".</summary>
+    private static readonly HashSet<ushort> Haste2Cables = [0x0D97, 0x0AB8];
 
     /// <summary>The Kingston Cloud II dongle: it drops a query unless input report 0x06 was read on the same handle first.</summary>
     private const ushort KingstonCloudII = 0x1718;
@@ -137,9 +154,11 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
             Family.CloudIIWireless => await ReadCloudIIAsync(collection, cancellationToken),
             Family.Stinger2 => await ReadStinger2Async(receiver.Id, collection, cancellationToken),
             Family.Alpha2 => await ReadAlpha2Async(collection, cancellationToken),
-            Family.Haste2 => await ReadHaste2Async(receiver.Id, collection, model.ProductId == Haste2Cable, cancellationToken),
+            Family.Haste2 => await ReadHaste2Async(receiver.Id, collection, Haste2Cables.Contains(model.ProductId), cancellationToken),
             Family.Cloud3 => await ReadCloud3Async(collection, cancellationToken),
-            Family.Cloud3S => await ReadCloud3SAsync(collection, cancellationToken),
+            Family.Cloud3S => await ReadCloud3SAsync(collection, linked: 0x02, readsCharging: true, cancellationToken),
+            Family.Stinger3 => await ReadCloud3SAsync(collection, linked: 0x02, readsCharging: false, cancellationToken),
+            Family.CloudMix2 => await ReadCloud3SAsync(collection, linked: 0x01, readsCharging: false, cancellationToken),
             Family.CloudIIKingston => await ReadCloudIIKingstonAsync(collection, model.ProductId == KingstonCloudII, cancellationToken),
             Family.StingerCore => await ReadStingerCoreAsync(collection,
                 StingerRereadReceivers.Contains((receiver.VendorId, receiver.ProductId)), cancellationToken),
@@ -308,7 +327,7 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
             : null;
     }
 
-    private static async Task<HidBatteryReading?> ReadCloud3SAsync(HidCollectionInfo c, CancellationToken ct)
+    private static async Task<HidBatteryReading?> ReadCloud3SAsync(HidCollectionInfo c, byte linked, bool readsCharging, CancellationToken ct)
     {
         async Task<byte?> Query(byte cmd)
         {
@@ -316,10 +335,12 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
             return reply is null ? null : ParseCloud3SValue(reply, cmd);
         }
 
-        if (await Query(0x02) != 0x02)
+        if (await Query(0x02) != linked)
             return null; // headset not connected
         if (await Query(0x06) is not { } percent || percent > 100)
             return null;
+        if (!readsCharging)
+            return new HidBatteryReading(percent);
         var charge = await Query(0x48);
         return new HidBatteryReading(percent, charge is null ? null : charge is 1 or 2);
     }
@@ -383,7 +404,9 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
 
     /// <summary>Cloud III level reply: <c>66 89 &lt;mV hi&gt; &lt;mV lo&gt; &lt;%&gt;</c>.</summary>
     public static HidBatteryReading? ParseCloud3Level(ReadOnlySpan<byte> f) =>
-        f.Length >= 5 && f[0] == 0x66 && f[1] == 0x89 && f[4] <= 100 ? new HidBatteryReading(f[4]) : null;
+        f.Length >= 5 && f[0] == 0x66 && f[1] == 0x89 && f[4] <= 100 && (f[2] | f[3] | f[4]) != 0 // all 0 = not measured
+            ? new HidBatteryReading(f[4])
+            : null;
 
     /// <summary>Cloud III S request: report 0x0C, <c>02 03 01 00 &lt;cmd&gt;</c>.</summary>
     public static byte[] BuildCloud3SRequest(byte command) => [0x0C, 0x02, 0x03, 0x01, 0x00, command];
@@ -481,10 +504,13 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
     /// <summary>The collection shape each family's protocol lives on.</summary>
     private static bool Fits(Model model, HidCollectionInfo c) => model.Family switch
     {
-        Family.Cloud3 when model.ProductId is 0x05B7 or 0x0C9D => c.OutputLength == 62 && c.InputLength == 62,
+        Family.Cloud3 when model.ProductId is 0x05B7 or 0x0C9D or 0x0FCC => c.OutputLength == 62 && c.InputLength == 62,
         Family.Cloud3 => c.UsagePage >= 0xFF00 && c.OutputLength >= 62 && c.InputLength >= 62,
         // Windows lists the 64/64-byte collection under page 0x01C0, not a vendor page.
-        Family.Cloud3S => c.OutputLength == 64 && c.InputLength == 64,
+        Family.Cloud3S or Family.Stinger3 => c.OutputLength == 64 && c.InputLength == 64,
+        // The report length of the Cloud Mix 2 is not documented; the page and usage are the family's.
+        Family.CloudMix2 => c.InterfaceNumber == 3 && c.OutputLength >= 7 && c.InputLength >= 7 &&
+                            (c.Is(0x01C0, 0x0001) || (c.OutputLength == 64 && c.InputLength == 64)),
         Family.CloudIIKingston when model.ProductId == KingstonCloudII => c.OutputLength == 62 && c.InputLength > 0,
         Family.CloudIIKingston => c.Is(0xFF13, 0x0001) && c.InputLength == 62 && c.OutputLength == 62,
         Family.StingerCore => c.Is(0xFF00, 0x0001) && c.FeatureLength >= 32,
@@ -496,6 +522,7 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
     private static int Preference(Model model, HidCollectionInfo c) => model.Family switch
     {
         Family.CloudIIWireless => c.Is(0xFF90, 0x0303) ? 0 : 1,
+        Family.Cloud3S or Family.Stinger3 or Family.CloudMix2 => c.Is(0x01C0, 0x0001) ? 0 : 1,
         Family.CloudIIKingston => c.Is(0xFF13, 0x0001) ? 0 : 1, // the only collection the Cloud II dongle answers on
         Family.Alpha2 => c.Is(0xFF13, 0xFF00) ? 0 : c.UsagePage == 0xFF13 ? 1 : 2,
         _ => 0,

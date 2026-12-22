@@ -12,7 +12,9 @@ namespace BatTray.Core.Hid.Protocols;
 /// protocols that need dongle mode switches, so they are not handled here.
 /// Only the keyboard / keypad / laptop and mouse / receiver product ids listed by github.com/openrazer/openrazer
 /// (razerkbd_driver.h, razermouse_driver.h) are probed; keyboard transaction ids follow OpenRazer's
-/// razerkbd_driver.c. Cross-checked with BatteryHub's notes. Reply status: 1 busy, 2 ok, 3 failed,
+/// razerkbd_driver.c. The Basilisk V4 Pro / V4 HyperSpeed, Naga V3 Pro, Pro Type Ultra / Ergo, the BlackWidow V4 Low
+/// Profile HyperSpeed on its cable and the Mouse Dock Pro come from OpenRazer pull requests that are not merged yet
+/// (#2975, #2959, #2945, #2888, #2949, #2700, #2937). Cross-checked with BatteryHub's notes. Reply status: 1 busy, 2 ok, 3 failed,
 /// 4 timeout (the receiver cannot reach the device), 5 not supported.
 /// </remarks>
 public sealed class RazerProtocol : IHidBatteryProtocol
@@ -35,7 +37,7 @@ public sealed class RazerProtocol : IHidBatteryProtocol
     private static readonly Dictionary<ushort, byte> TransactionIds = BuildTransactionIds();
 
     /// <summary>Devices that need a longer pause between request and reply.</summary>
-    private static readonly HashSet<ushort> SlowDevices = [0x0062, 0x0094, 0x0095, 0x00E0];
+    private static readonly HashSet<ushort> SlowDevices = [0x0062, 0x0094, 0x0095, 0x00E0, 0x00E8];
 
     public string Name => "Razer";
 
@@ -55,6 +57,7 @@ public sealed class RazerProtocol : IHidBatteryProtocol
         0x02A0, 0x02A1, 0x02A2, 0x02A3, 0x02A5, 0x02A6, 0x02A7, 0x02B0, 0x02B6, 0x02B8,
         0x02B9, 0x02BA, 0x02C5, 0x02C6, 0x02C7, 0x02C9, 0x02CD, 0x02CF, 0x02D2, 0x02D4,
         0x02D5, 0x02D7, 0x02E0, 0x02E1, 0x02EA, 0x0A24,
+        0x0277, 0x027B, 0x02C2, 0x02C4, 0x02CC,
     };
 
     /// <summary>OpenRazer mouse and mouse-receiver product ids.</summary>
@@ -73,6 +76,7 @@ public sealed class RazerProtocol : IHidBatteryProtocol
         0x00C3, 0x00C4, 0x00C5, 0x00C7, 0x00C8, 0x00CB, 0x00CC, 0x00CD, 0x00D0, 0x00D1,
         0x00D3, 0x00D4, 0x00D6, 0x00D7, 0x00DA, 0x00DB, 0x00DE, 0x00DF, 0x00E0, 0x00E5,
         0x00E6,
+        0x00A4, 0x00E2, 0x00E3, 0x00E7, 0x00E8, 0x00EA, 0x00EB,
     };
 
     /// <summary>True for a product id this protocol may probe (OpenRazer lists plus the transaction-id table).</summary>
@@ -222,9 +226,11 @@ public sealed class RazerProtocol : IHidBatteryProtocol
             0x00A5, 0x00A6, 0x009E, 0x009F, 0x00DA, 0x00DB, 0x00AF, 0x00B0, 0x00B6, 0x00B7, 0x00C2, 0x00C3,
             0x00C4, 0x00C5, 0x00B3, 0x00AA, 0x00AB, 0x00CC, 0x00CD, 0x00D6, 0x00D7, 0x009A, 0x00A7, 0x00A8,
             0x00B4, 0x00B8, 0x00B9, 0x00D3, 0x00D4, 0x00BE, 0x00BF, 0x00E5, 0x00E6, 0x00C0, 0x00C1, 0x00DE,
-            0x00DF, 0x00C7, 0x00C8, 0x00D0, 0x00D1, 0x0258, 0x02B9, 0x02CD, 0x0292, 0x0298, 0x02D4, 0x02D7);
+            0x00DF, 0x00C7, 0x00C8, 0x00D0, 0x00D1, 0x0258, 0x02B9, 0x02CD, 0x0292, 0x0298, 0x02D4, 0x02D7,
+            0x00E2, 0x00E3, 0x00E7, 0x00E8, 0x00EA, 0x00EB, 0x0277, 0x02C4, 0x02CC);
+        Add(0x1F, 0x00A4); // Mouse Dock Pro: 0x1F reaches the paired mouse, any other id would address the dock itself
         Add(0xFF, 0x0024, 0x0025, 0x0044, 0x0045, 0x007A, 0x007B, 0x0083);
-        Add(0x9F, 0x025C, 0x0271, 0x02BA, 0x0290, 0x0296, 0x02D5, 0x02D2, 0x02C9);
+        Add(0x9F, 0x025C, 0x0271, 0x02BA, 0x0290, 0x0296, 0x02D5, 0x02D2, 0x02C9, 0x027B, 0x02C2);
         return map;
     }
 }
