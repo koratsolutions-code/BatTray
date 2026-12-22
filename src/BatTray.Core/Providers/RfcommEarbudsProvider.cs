@@ -45,7 +45,7 @@ public abstract class RfcommEarbudsProvider : IBatteryProvider
     protected abstract bool IsCandidate(string name);
 
     /// <summary>Opens the vendor service and reads the levels; null when it could not.</summary>
-    protected abstract Task<EarbudBattery?> ReadAsync(ulong address, CancellationToken cancellationToken);
+    protected abstract Task<EarbudBattery?> ReadAsync(PairedBluetoothDevice device, CancellationToken cancellationToken);
 
     public async Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken = default)
     {
@@ -85,7 +85,7 @@ public abstract class RfcommEarbudsProvider : IBatteryProvider
             EarbudBattery? battery = null;
             try
             {
-                battery = await ReadAsync(target.Address, cancellationToken);
+                battery = await ReadAsync(target, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

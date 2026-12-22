@@ -208,8 +208,8 @@ public class ExistingBrandsExtensionTests
         byte[] failed = [0x00, 0x02, 0x01, 0x02, 0x05, 0x00, 0x00, 0x00];
         Assert.Null(CorsairProtocol.ParseBragiPrefixedReply(failed, 0x09));
 
-        Assert.Equal((byte)0x05, CorsairProtocol.BragiStatus([0x00, 0x01, 0x02, 0x05, 0x00, 0x00]));
-        Assert.Null(CorsairProtocol.BragiStatus([0x00, 0x01, 0x07, 0x05, 0x00, 0x00]));
+        Assert.Equal((byte)0x05, CorsairProtocol.BragiStatus([0x00, 0x01, 0x02, 0x05, 0x00, 0x00], 0x09));
+        Assert.Null(CorsairProtocol.BragiStatus([0x00, 0x01, 0x07, 0x05, 0x00, 0x00], 0x09));
     }
 
     [Fact]
@@ -265,9 +265,9 @@ public class ExistingBrandsExtensionTests
     [Fact]
     public void HyperX_HasteSettleWindow()
     {
-        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-        Assert.False(HyperXProtocol.IsHasteSettled(now.AddSeconds(-3), now));
-        Assert.True(HyperXProtocol.IsHasteSettled(now.AddSeconds(-6), now));
+        var now = TimeSpan.FromHours(1);
+        Assert.False(HyperXProtocol.IsHasteSettled(now - TimeSpan.FromSeconds(3), now));
+        Assert.True(HyperXProtocol.IsHasteSettled(now - TimeSpan.FromSeconds(6), now));
     }
 
     [Fact]

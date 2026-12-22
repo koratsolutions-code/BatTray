@@ -68,13 +68,15 @@ public sealed class LogitechHidppProtocol : IHidBatteryProtocol
         // Receivers: Lightspeed, POWERPLAY, Bolt and the PRO X3 SUPERSTRIKE dongle.
         0xC539, 0xC53A, 0xC53D, 0xC53F, 0xC541, 0xC543, 0xC545, 0xC547, 0xC548, 0xC54D, HidppChannel.SuperstrikeDongle,
         // Wireless mice while plugged in: G700, G700s, G900, G403, G903, G703, G PRO, MX Vertical, G502 Lightspeed,
-        // G703 / G903 HERO, PRO X Superlight, G502 X PLUS, G705, G303 Shroud, G502 X, PRO 2, PRO X Superlight 2.
+        // G703 / G903 HERO, PRO X Superlight, G502 X PLUS, G705, G303 Shroud, G502 X, PRO 2, PRO X Superlight 2,
+        // PRO X Superlight 2 DEX, G304 X, PRO X 2 SUPERSTRIKE.
         0xC06B, 0xC07C, 0xC081, 0xC082, 0xC086, 0xC087, 0xC088, 0xC08A, 0xC08D,
         0xC090, 0xC091, 0xC094, 0xC095, 0xC096, 0xC097, 0xC098, 0xC09A, 0xC09B,
-        // Wireless keyboards while plugged in: G915, G915 TKL.
-        0xC33E, 0xC343,
+        0xC0A0, 0xC0A7, 0xC0A8,
+        // Wireless keyboards while plugged in: G915, G915 TKL, PRO X TKL, G515 TKL, G915 X.
+        0xC33E, 0xC343, 0xC352, 0xC355, 0xC356,
         // Headsets: G933, G633, G533, G935, G635, G PRO X family, G733, G535.
-        0x0A5B, 0x0A5C, 0x0A66, 0x0A87, 0x0A89, 0x0AA7, 0x0AAA, 0x0ABA, 0x0AFB, 0x0AB5, 0x0AFE, 0x0AC4,
+        0x0A5B, 0x0A5C, 0x0A66, 0x0A87, 0x0A89, 0x0AA7, 0x0AAA, 0x0ABA, 0x0AFB, 0x0AFC, 0x0AB5, 0x0AFE, 0x0B1F, 0x0AC4,
     };
 
     public string Name => "Logitech HID++";
@@ -274,8 +276,8 @@ public sealed class LogitechHidppProtocol : IHidBatteryProtocol
         {
             0x0A66 => G533Curve,
             0x0AC4 => G535Curve,
-            0x0A5C or 0x0A89 or 0x0A5B or 0x0A87 or 0x0AB5 or 0x0AFE => G633Curve,
-            0x0AA7 or 0x0AAA or 0x0ABA or 0x0AFB => GProCurve,
+            0x0A5C or 0x0A89 or 0x0A5B or 0x0A87 or 0x0AB5 or 0x0AFE or 0x0B1F => G633Curve,
+            0x0AA7 or 0x0AAA or 0x0ABA or 0x0AFB or 0x0AFC => GProCurve,
             _ => DefaultHeadsetCurve,
         };
         return Interpolate(curve, millivolts);

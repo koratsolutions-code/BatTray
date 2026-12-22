@@ -137,6 +137,11 @@ public sealed class HidDongleBatteryProvider : IBatteryProvider, IDiagnosticsSou
         try
         {
             var receivers = await Task.Run(HidEnumerator.EnumerateUsbReceivers, cancellationToken);
+            foreach (var removed in _lastReceivers.Where(old => receivers.All(r => r.Id != old.Id)))
+            {
+                foreach (var protocol in _protocols)
+                    protocol.ReceiverRemoved(removed.Id);
+            }
             _lastReceivers = receivers;
 
             var now = _time.GetUtcNow();

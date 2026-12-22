@@ -26,10 +26,12 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
     private const byte PropertyBattery = 0x0F;
     private const byte PropertyBatteryStatus = 0x10;
     private const byte PropertyProductId = 0x12;
+    private const byte PropertyFirmware = 0x13;
     private const byte TargetSelf = 0x08;
+    private const byte TargetFirstPaired = 0x09;
 
     /// <summary>Paired-device targets behind a receiver, then the device itself.</summary>
-    private static readonly byte[] BragiTargets = [0x09, 0x0A, 0x0B];
+    private static readonly byte[] BragiTargets = [TargetFirstPaired, 0x0A, 0x0B];
 
     private const byte CompxReport = 0x08;
     private const byte CompxCommandLink = 0x03;
@@ -46,6 +48,19 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
 
     /// <summary>Bragi products whose vendor collection is not on usage page 0xFF42.</summary>
     private static readonly HashSet<ushort> KnownBragiProducts = [0x2A08, 0x2A02, 0x0A97, 0x0A64, 0x0A62, 0x0A3E, 0x0A3D, 0x2B00];
+
+    /// <summary>
+    /// Receivers of the second-generation headsets (Void v2, Virtuoso Max, HS80 Max and their Xbox versions): they
+    /// hold one headset and use the prefixed framing.
+    /// </summary>
+    private static readonly HashSet<ushort> SecondGenerationHeadsets =
+        [0x2A08, 0x2A02, 0x0A97, 0x2A1A, 0x2A0F, 0x2A03, 0x2A0C, 0x2A12, 0x2A05];
+
+    /// <summary>
+    /// Second-generation receivers that are first asked for the receiver's firmware and both product ids, as
+    /// HeadsetControl does to reach the headset without switching it into software mode.
+    /// </summary>
+    private static readonly HashSet<ushort> WakeFirstReceivers = [0x2A08, 0x2A02, 0x0A97];
 
     /// <summary>Compx-protocol mice.</summary>
     private static readonly Dictionary<ushort, string> CompxMice = new()
@@ -88,42 +103,66 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
 
     private static async Task<IReadOnlyList<HidBatteryReading>> ReadBragiAsync(HidReceiver receiver, HidCollectionInfo bragi, CancellationToken ct)
     {
-        var results = new List<HidBatteryReading>();
-        foreach (var target in BragiTargets)
+        var secondGeneration = SecondGenerationHeadsets.Contains(receiver.ProductId);
+        var channel = new BragiChannel(bragi, prefixedFirst: secondGeneration);
+        if (WakeFirstReceivers.Contains(receiver.ProductId))
         {
-            if (await ReadBragiTargetAsync(receiver, bragi, target, ct) is { } reading)
+            await channel.GetAsync(TargetSelf, PropertyFirmware, ct);
+            await channel.GetAsync(TargetSelf, PropertyProductId, ct);
+            await channel.GetAsync(TargetFirstPaired, PropertyProductId, ct);
+        }
+
+        var results = new List<HidBatteryReading>();
+        foreach (var target in secondGeneration ? [TargetFirstPaired] : BragiTargets)
+        {
+            if (await ReadBragiTargetAsync(receiver, channel, target, ct) is { } reading)
                 results.Add(reading with { SubId = target.ToString("X2") });
         }
 
         // Nothing paired answered: the device itself (wired, Bluetooth, or a headset with a built-in link).
-        if (results.Count == 0 && await ReadBragiTargetAsync(receiver, bragi, TargetSelf, ct) is { } self)
+        if (results.Count == 0 && await ReadBragiTargetAsync(receiver, channel, TargetSelf, ct) is { } self)
             results.Add(self);
         return results;
     }
 
-    private static async Task<HidBatteryReading?> ReadBragiTargetAsync(HidReceiver receiver, HidCollectionInfo bragi, byte target, CancellationToken ct)
+    private static async Task<HidBatteryReading?> ReadBragiTargetAsync(HidReceiver receiver, BragiChannel channel, byte target, CancellationToken ct)
     {
         int? level = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            level = await GetPropertyAsync(bragi, target, PropertyBattery, ct);
-            if (level is null || level is > 0 and <= 1000)
-                break; // a 0 right after wake-up is retried
+            level = await channel.GetAsync(target, PropertyBattery, ct);
+            if (level is null || IsPlausibleLevel(level.Value))
+                break;
         }
-        if (level is not { } value || value > 1000)
+        if (level is not { } value || !IsPlausibleLevel(value))
             return null;
 
-        var status = await GetPropertyAsync(bragi, target, PropertyBatteryStatus, ct);
-        var reading = new HidBatteryReading((int)Math.Round(value / 10.0), status is null ? null : status is 1 or 3);
+        var status = await channel.GetAsync(target, PropertyBatteryStatus, ct);
+        var reading = new HidBatteryReading((int)Math.Round(value / 10.0), ParseChargeState(status));
 
         DeviceKind? kind = null;
         string? name = null;
-        if (target != TargetSelf && await GetPropertyAsync(bragi, target, PropertyProductId, ct) is { } pairedPid)
+        if (target != TargetSelf && await channel.GetAsync(target, PropertyProductId, ct) is { } pairedPid)
             (name, kind) = DescribePairedProduct((ushort)pairedPid);
-        if (kind is null && (receiver.ProductId >> 8) == 0x0A)
-            kind = DeviceKind.Headset; // Corsair headsets and their receivers use 0x0Axx product ids
+        if (kind is null && ((receiver.ProductId >> 8) == 0x0A || SecondGenerationHeadsets.Contains(receiver.ProductId)))
+            kind = DeviceKind.Headset; // Corsair headsets and their receivers mostly use 0x0Axx product ids
         return reading with { Name = name, Kind = kind };
     }
+
+    /// <summary>
+    /// True for a level in tenths of a percent that can be shown. A reply does not say which property it answers and
+    /// every program sees all of them, so values under 1 % are most likely the answer to another program (1 and 2 are
+    /// common states), and 0 is what a device reports while it wakes up.
+    /// </summary>
+    public static bool IsPlausibleLevel(int tenths) => tenths is >= 10 and <= 1000;
+
+    /// <summary>Charge state: 0 and 2 = on battery, 1 = charging, 3 = full on the charger; anything else is no charge state.</summary>
+    public static bool? ParseChargeState(int? state) => state switch
+    {
+        1 or 3 => true,
+        0 or 2 => false,
+        _ => null,
+    };
 
     /// <summary>Maps the product id a receiver reports for its paired device (property 0x12) to a name and kind.</summary>
     public static (string? Name, DeviceKind? Kind) DescribePairedProduct(ushort productId)
@@ -133,69 +172,75 @@ public sealed class CorsairProtocol : IHidBatteryProtocol
         return (productId >> 8) == 0x0A ? (null, DeviceKind.Headset) : (null, null);
     }
 
-    private static async Task<int?> GetPropertyAsync(HidCollectionInfo collection, byte target, byte property, CancellationToken ct)
+    /// <summary>GET exchanges with one Bragi collection; the framing that returned a value is kept for the rest of the poll.</summary>
+    private sealed class BragiChannel(HidCollectionInfo collection, bool prefixedFirst)
     {
-        // Unnumbered collections take report id 0 first; numbered (64-byte) ones use report 0x02.
-        byte[] request = collection.OutputLength == 64
-            ? [0x02, target, BragiGet, property]
-            : [0x00, target, BragiGet, property];
+        private bool? _prefixed;
 
-        // Any echo ends the wait, so an error status ("no such property / device") does not cost the full timeout.
-        var reply = await HidTransact.WriteReadAsync(collection, request, f => BragiStatus(f) is not null, Timeout, ct);
-        if (reply is not null)
-            return ParseBragiValue(reply);
+        public async Task<int?> GetAsync(byte target, byte property, CancellationToken ct)
+        {
+            // Numbered (64-byte) collections use report 0x02 and have no other framing.
+            if (collection.OutputLength == 64)
+                return (await PlainAsync(0x02, target, property, ct)).Value;
 
-        // Older unnumbered firmware wants the 0x02 prefix after the report id and answers with it too.
-        if (collection.OutputLength == 64)
+            foreach (var prefixed in _prefixed is { } known ? [known] : new[] { prefixedFirst, !prefixedFirst })
+            {
+                // Unnumbered collections take report id 0 first; some firmware also wants the 0x02 prefix after it.
+                var (answered, value) = prefixed
+                    ? await PrefixedAsync(target, property, ct)
+                    : await PlainAsync(0x00, target, property, ct);
+                if (value is not null)
+                    _prefixed = prefixed;
+                if (answered)
+                    return value;
+            }
             return null;
-        reply = await HidTransact.WriteReadAsync(collection, BuildPrefixedRequest(target, property),
-            f => ParseBragiPrefixedReply(f, target) is not null, Timeout, ct);
-        return reply is null ? null : ParseBragiPrefixedReply(reply, target);
+        }
+
+        private async Task<(bool Answered, int? Value)> PlainAsync(byte reportId, byte target, byte property, CancellationToken ct)
+        {
+            // Any echo ends the wait, so an error status ("no such property / device") does not cost the full timeout.
+            var reply = await HidTransact.WriteReadAsync(collection, [reportId, target, BragiGet, property],
+                f => BragiStatus(f, target) is not null, Timeout, ct);
+            return reply is null ? (false, null) : (true, ParseBragiValue(reply, target));
+        }
+
+        private async Task<(bool Answered, int? Value)> PrefixedAsync(byte target, byte property, CancellationToken ct)
+        {
+            var reply = await HidTransact.WriteReadAsync(collection, BuildPrefixedRequest(target, property),
+                f => ParseBragiPrefixedReply(f, target) is not null, Timeout, ct);
+            return reply is null ? (false, null) : (true, ParseBragiPrefixedReply(reply, target));
+        }
     }
 
     /// <summary>Prefixed GET on an unnumbered collection: <c>00 02 &lt;target&gt; 02 &lt;property&gt;</c>.</summary>
     public static byte[] BuildPrefixedRequest(byte target, byte property) => [0x00, 0x02, target, BragiGet, property];
 
     /// <summary>
-    /// Prefixed reply on an unnumbered collection: <c>00 02 &lt;source&gt; 02 &lt;status&gt; &lt;value LE&gt;</c>, where the
-    /// source is 0 for the device itself (target 0x08) and 1 for a paired device. Returns null on any mismatch.
+    /// Prefixed reply on an unnumbered collection: <c>00 01 &lt;source&gt; 02 &lt;status&gt; &lt;value LE&gt;</c> (some
+    /// firmware repeats the request's 02 instead of 01), where the source is the target's slot: 0 for the device itself
+    /// (target 0x08), 1–3 for paired devices (0x09–0x0B). Returns null on any mismatch.
     /// </summary>
     public static int? ParseBragiPrefixedReply(ReadOnlySpan<byte> f, byte target)
     {
-        if (f.Length < 8 || f[0] != 0x00 || f[1] != 0x02 || f[3] != BragiGet || f[4] != 0x00)
+        if (f.Length < 8 || f[0] != 0x00 || f[1] is not (0x01 or 0x02) || f[3] != BragiGet || f[4] != 0x00)
             return null;
-        var source = target == TargetSelf ? 0x00 : 0x01;
-        return f[2] == source ? f[5] | (f[6] << 8) : null;
+        return f[2] == (target & 0x07) ? f[5] | (f[6] << 8) : null;
     }
 
     /// <summary>
-    /// Finds the GET echo (0x02) followed by status 0 within the first bytes, and returns the little-endian
-    /// value after it. Searching avoids depending on whether the collection numbers its reports.
+    /// Reply to a GET sent to <paramref name="target"/>: <c>&lt;report id&gt; &lt;source&gt; 02 &lt;status&gt; &lt;value LE&gt;</c>.
+    /// Returns the value, or null when the status is not 0 or the frame is no reply of that target.
     /// </summary>
-    public static int? ParseBragiValue(ReadOnlySpan<byte> f) =>
-        BragiStatus(f) is 0 ? FindBragiValue(f) : null;
+    public static int? ParseBragiValue(ReadOnlySpan<byte> f, byte target) =>
+        BragiStatus(f, target) is 0 ? f[4] | (f[5] << 8) : null;
 
-    /// <summary>Status byte following the GET echo (0 = ok, 5 = unsupported…), or null when the frame is no echo.</summary>
-    public static byte? BragiStatus(ReadOnlySpan<byte> f)
-    {
-        // The source byte before the echo is 0 or 1, so the first 0x02 in bytes 1..3 is the echo.
-        for (var i = 1; i <= 3 && i + 3 < f.Length; i++)
-        {
-            if (f[i] == BragiGet)
-                return f[i + 1];
-        }
-        return null;
-    }
-
-    private static int? FindBragiValue(ReadOnlySpan<byte> f)
-    {
-        for (var i = 1; i <= 3 && i + 3 < f.Length; i++)
-        {
-            if (f[i] == BragiGet && f[i + 1] == 0x00)
-                return f[i + 2] | (f[i + 3] << 8);
-        }
-        return null;
-    }
+    /// <summary>
+    /// Status byte of a reply (0 = ok, 5 = unsupported…), or null when the frame is no reply of <paramref name="target"/>.
+    /// The source is the target's slot (its low three bits); ckb-next only compares those, so the whole address counts too.
+    /// </summary>
+    public static byte? BragiStatus(ReadOnlySpan<byte> f, byte target) =>
+        f.Length >= 6 && f[2] == BragiGet && (f[1] == (target & 0x07) || f[1] == target) ? f[3] : null;
 
     // ---- Legacy Void ----
 

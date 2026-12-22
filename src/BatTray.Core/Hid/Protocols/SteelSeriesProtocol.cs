@@ -40,6 +40,9 @@ public sealed class SteelSeriesProtocol : IHidBatteryProtocol
         /// <summary>Aerox / Prime mice: [2] = v; 0 = off; % = ((v &amp; 0x7F) − 1) × 5; bit 7 = charging.</summary>
         AeroxMouse,
 
+        /// <summary>Aerox 5 / Aerox 9, on the receiver or the cable: as <see cref="AeroxMouse"/>, and v &amp; 0x7F = 0x7F means fully charged.</summary>
+        AeroxMouseFullMark,
+
         /// <summary>Rival 3 Wireless / Rival 650: [1] = %, [3] ≠ 0 charging.</summary>
         RivalMouse,
 
@@ -121,7 +124,7 @@ public sealed class SteelSeriesProtocol : IHidBatteryProtocol
         Parser.NovaProWireless => f.Length > 15,
         Parser.Arctis9 => f.Length > 5,
         // Mice echo the command; 40 FF is the receiver saying it cannot reach the mouse (ends the wait).
-        Parser.AeroxMouse or Parser.AeroxGen2Receiver or Parser.AeroxGen2Wired or Parser.RivalPro =>
+        Parser.AeroxMouse or Parser.AeroxMouseFullMark or Parser.AeroxGen2Receiver or Parser.AeroxGen2Wired or Parser.RivalPro =>
             f.Length > 3 && (f[1] == model.Request[1] || (f[1] == 0x40 && f[2] == 0xFF)),
         _ => f.Length > 4,
     };
@@ -143,11 +146,13 @@ public sealed class SteelSeriesProtocol : IHidBatteryProtocol
                 return f[4] == 0 || f[3] > 100 ? null : new HidBatteryReading(f[3], f[4] is 1 or 2);
             case Parser.Nova5:
                 return f[2] == 0x02 || f[4] > 100 ? null : new HidBatteryReading(f[4], f[5] == 1);
-            case Parser.AeroxMouse:
+            case Parser.AeroxMouse or Parser.AeroxMouseFullMark:
             {
                 if (f[1] == 0x40 && f[2] == 0xFF)
                     return null; // receiver cannot reach the mouse
                 var v = f[2];
+                if (parser == Parser.AeroxMouseFullMark && (v & 0x7F) == 0x7F)
+                    return new HidBatteryReading(100, (v & 0x80) != 0);
                 if ((v & 0x7F) is 0 or > 21)
                     return null; // off/asleep, or not one of the 21 steps
                 var percent = ((v & 0x7F) - 1) * 5;
@@ -226,10 +231,10 @@ public sealed class SteelSeriesProtocol : IHidBatteryProtocol
         // Mice: the 2.4 GHz receiver uses the wired command with bit 0x40 set (0x92 → 0xD2).
         Add("SteelSeries Aerox 3 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouse, 0x183A, 0x187A);
         Add("SteelSeries Aerox 3 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouse, 0x1838, 0x1878);
-        Add("SteelSeries Aerox 5 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouse, 0x1854, 0x185E, 0x1862);
-        Add("SteelSeries Aerox 5 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouse, 0x1852, 0x185C, 0x1860);
-        Add("SteelSeries Aerox 9 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouse, 0x185A, 0x1876);
-        Add("SteelSeries Aerox 9 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouse, 0x1858, 0x1874);
+        Add("SteelSeries Aerox 5 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouseFullMark, 0x1854, 0x185E, 0x1862);
+        Add("SteelSeries Aerox 5 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouseFullMark, 0x1852, 0x185C, 0x1860);
+        Add("SteelSeries Aerox 9 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouseFullMark, 0x185A, 0x1876);
+        Add("SteelSeries Aerox 9 Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouseFullMark, 0x1858, 0x1874);
         Add("SteelSeries Prime Wireless", DeviceKind.Mouse, 3, null, [0x00, 0x92], Parser.AeroxMouse, 0x1842, 0x184A);
         Add("SteelSeries Prime Wireless", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxMouse, 0x1840, 0x1848);
         Add("SteelSeries Aerox 3 Wireless Gen 2", DeviceKind.Mouse, 3, null, [0x00, 0xD2], Parser.AeroxGen2Receiver, 0x1890);

@@ -6,6 +6,7 @@ namespace BatTray.Core.Providers;
 /// <summary>
 /// Battery levels of a pair of earbuds and their case, or of a single-battery headset
 /// (<see cref="SingleBattery"/>, level in <see cref="Left"/>). Levels are 0–100 or null when unknown.
+/// <see cref="ChargingKnown"/> is false when the earbuds did not say whether they are charging.
 /// </summary>
 public sealed record EarbudBattery(
     int? Left,
@@ -14,7 +15,8 @@ public sealed record EarbudBattery(
     bool LeftCharging = false,
     bool RightCharging = false,
     bool CaseCharging = false,
-    bool SingleBattery = false)
+    bool SingleBattery = false,
+    bool ChargingKnown = true)
 {
     /// <summary>A single-battery headset (headphones, neckband).</summary>
     public static EarbudBattery Single(int percent, bool charging) =>
@@ -36,11 +38,13 @@ public sealed record EarbudBattery(
         }
     }
 
-    /// <summary>True when every reported earbud is charging, false when one is not, null when no earbud reports.</summary>
+    /// <summary>True when every reported earbud is charging, false when one is not, null when unknown.</summary>
     public bool? Charging
     {
         get
         {
+            if (!ChargingKnown)
+                return null;
             if (SingleBattery)
                 return Left is null ? null : LeftCharging;
             var buds = new List<bool>(2);

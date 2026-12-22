@@ -63,11 +63,17 @@ public sealed class SteelSeriesNovaEliteProtocol : IHidBatteryProtocol
             }
         }
 
-        /// <summary>The reading, or null when the headset is off or no level arrived.</summary>
-        public HidBatteryReading? ToReading() =>
-            Power == PowerHeadsetOff || Level is not { } level
+        /// <summary>
+        /// The reading, or null when the headset is off or no level arrived. Some stations report a headset that is off
+        /// as 0 % without the "off" power code, so 0 % only counts while it charges.
+        /// </summary>
+        public HidBatteryReading? ToReading()
+        {
+            var charging = Charging || Power == PowerCable;
+            return Power == PowerHeadsetOff || Level is not { } level || (level == 0 && !charging)
                 ? null
-                : new HidBatteryReading(level, Charging || Power == PowerCable, ModelName, DeviceKind.Headset);
+                : new HidBatteryReading(level, charging, ModelName, DeviceKind.Headset);
+        }
     }
 
     /// <summary>The status request (byte 0 = report id 0x01).</summary>

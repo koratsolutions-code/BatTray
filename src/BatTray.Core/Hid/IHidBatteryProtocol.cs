@@ -33,4 +33,9 @@ public interface IHidBatteryProtocol
     /// nothing answered. Blocking I/O is allowed.
     /// </summary>
     Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken);
+
+    /// <summary>Called when a receiver of the previous scan is gone, for protocols that keep something per receiver.</summary>
+    void ReceiverRemoved(string receiverId)
+    {
+    }
 }

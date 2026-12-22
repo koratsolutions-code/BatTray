@@ -280,7 +280,7 @@ public class PhaseAProviderTests
         byte[] payload = [0x01, 0x00, 85, 72, 0x11, 0x00, 0x00, 40, 0x00];
         var frame = GalaxyBudsFrames.Frame(GalaxyBudsFrames.ExtendedStatusUpdated, payload);
 
-        Assert.Equal(new EarbudBattery(85, 72, 40), GalaxyBudsFrames.FindStatus(frame, legacy: false));
+        Assert.Equal(new EarbudBattery(85, 72, 40, ChargingKnown: false), GalaxyBudsFrames.FindStatus(frame, legacy: false));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class PhaseAProviderTests
         byte[] payload = [0x00, 64, 0, 0x00, 0x00, 0x00, 101];
         var frame = GalaxyBudsFrames.Frame(GalaxyBudsFrames.StatusUpdated, payload);
 
-        Assert.Equal(new EarbudBattery(64, null, null), GalaxyBudsFrames.FindStatus(frame, legacy: false));
+        Assert.Equal(new EarbudBattery(64, null, null, ChargingKnown: false), GalaxyBudsFrames.FindStatus(frame, legacy: false));
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public class PhaseAProviderTests
         var second = GalaxyBudsFrames.Frame(GalaxyBudsFrames.StatusUpdated, [0x00, 49, 60, 0, 0, 0, 70]);
         byte[] stream = [0x00, 0xDD, .. other, .. first, 0xFD, .. second];
 
-        Assert.Equal(new EarbudBattery(49, 60, 70), GalaxyBudsFrames.FindStatus(stream, legacy: false));
+        Assert.Equal(new EarbudBattery(49, 60, 70, ChargingKnown: false), GalaxyBudsFrames.FindStatus(stream, legacy: false));
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public class PhaseAProviderTests
     {
         var frame = GalaxyBudsFrames.Frame(GalaxyBudsFrames.ExtendedStatusUpdated, [0x01, 0x00, 30, 35, 0, 0, 0, 90], legacy: true);
 
-        Assert.Equal(new EarbudBattery(30, 35, null), GalaxyBudsFrames.FindStatus(frame, legacy: true));
+        Assert.Equal(new EarbudBattery(30, 35, null, ChargingKnown: false), GalaxyBudsFrames.FindStatus(frame, legacy: true));
         Assert.Null(GalaxyBudsFrames.FindStatus(frame, legacy: false));
     }
 

@@ -11,12 +11,15 @@ namespace BatTray.Core.Providers;
 /// Battery messages: 0x60 STATUS_UPDATED (payload[1] left, [2] right, [6] case) and 0x61
 /// EXTENDED_STATUS_UPDATED (payload[2] left, [3] right, [7] case); the case is not reported by the original
 /// Buds. Levels 1–100 are valid; 0 means the part is not connected and 101 that the level is unknown.
+/// Buds2 and later also report what is charging (bits 0x10 left, 0x04 right, 0x01 case): payload[7] of 0x60, and a
+/// position of 0x61 that depends on the model (<see cref="GalaxyBudsCharging"/>). payload[0] is the message revision.
 /// Source: GalaxyBudsClient (github.com/timschneeb/GalaxyBudsClient); cross-checked with BatteryHub's notes.
 /// </remarks>
 public static class GalaxyBudsFrames
 {
     public const byte StatusUpdated = 0x60;
     public const byte ExtendedStatusUpdated = 0x61;
+    private const int StatusChargingIndex = 7;
 
     /// <summary>CRC-16/XMODEM.</summary>
     public static ushort Crc16(ReadOnlySpan<byte> data)
@@ -53,8 +56,9 @@ public static class GalaxyBudsFrames
 
     /// <summary>
     /// Scans received bytes for status messages and returns the levels of the last valid one, or null.
+    /// The charging state stays unknown without a <paramref name="charging"/> layout.
     /// </summary>
-    public static EarbudBattery? FindStatus(ReadOnlySpan<byte> data, bool legacy)
+    public static EarbudBattery? FindStatus(ReadOnlySpan<byte> data, bool legacy, GalaxyBudsCharging? charging = null)
     {
         var start = legacy ? (byte)0xFE : (byte)0xFD;
         var end = legacy ? (byte)0xEE : (byte)0xDD;
@@ -85,7 +89,7 @@ public static class GalaxyBudsFrames
             if (Crc16(body[..^2]) != crc)
                 continue;
 
-            if (Decode(body[0], body[1..^2], legacy) is { } status)
+            if (Decode(body[0], body[1..^2], legacy, charging) is { } status)
             {
                 found = status;
                 i += 3 + length;
@@ -94,18 +98,23 @@ public static class GalaxyBudsFrames
         return found;
     }
 
-    private static EarbudBattery? Decode(byte id, ReadOnlySpan<byte> payload, bool legacy)
+    private static EarbudBattery? Decode(byte id, ReadOnlySpan<byte> payload, bool legacy, GalaxyBudsCharging? charging)
     {
         int leftIndex, caseIndex;
+        int? chargingIndex;
+        var minRevision = 0; // STATUS_UPDATED numbers its revisions on its own
         switch (id)
         {
             case ExtendedStatusUpdated when payload.Length >= 4:
                 leftIndex = 2;
                 caseIndex = 7;
+                chargingIndex = charging?.ExtendedIndex;
+                minRevision = charging?.MinRevision ?? 0;
                 break;
             case StatusUpdated when payload.Length >= 3:
                 leftIndex = 1;
                 caseIndex = 6;
+                chargingIndex = charging is null ? null : StatusChargingIndex;
                 break;
             default:
                 return null;
@@ -114,11 +123,46 @@ public static class GalaxyBudsFrames
         var left = Level(payload[leftIndex]);
         var right = Level(payload[leftIndex + 1]);
         var box = !legacy && payload.Length > caseIndex ? Level(payload[caseIndex]) : null;
-        var battery = new EarbudBattery(left, right, box);
-        return battery.HasAny ? battery : null;
+        var battery = new EarbudBattery(left, right, box, ChargingKnown: false);
+        if (!battery.HasAny)
+            return null;
+
+        if (legacy || chargingIndex is not { } index || payload.Length <= index || payload[0] < minRevision)
+            return battery;
+        var flags = payload[index];
+        return battery with
+        {
+            LeftCharging = left is not null && (flags & 0x10) != 0,
+            RightCharging = right is not null && (flags & 0x04) != 0,
+            CaseCharging = box is not null && (flags & 0x01) != 0,
+            ChargingKnown = true,
+        };
     }
 
     private static int? Level(byte value) => value is >= 1 and <= 100 ? value : null;
+}
+
+/// <summary>Where a Galaxy Buds model reports what is charging.</summary>
+/// <param name="ExtendedIndex">Payload position in EXTENDED_STATUS_UPDATED; null when the sources disagree on it.</param>
+/// <param name="MinRevision">First revision of EXTENDED_STATUS_UPDATED that carries the charging flags.</param>
+public sealed record GalaxyBudsCharging(int? ExtendedIndex, int MinRevision = 0)
+{
+    /// <summary>Models by name, the longer names first ("Buds2 Pro" before "Buds2"). Buds, Buds+, Live and Pro do not report it.</summary>
+    private static readonly (string Name, GalaxyBudsCharging Layout)[] Models =
+    [
+        ("Buds2 Pro", new(43, MinRevision: 11)),
+        ("Buds2", new(36, MinRevision: 10)),
+        ("Buds3 FE", new(ExtendedIndex: null)),
+        ("Buds3", new(42)), // also Buds3 Pro
+        ("Buds4", new(43)), // also Buds4 Pro
+        ("Buds FE", new(43)),
+        ("Buds Core", new(ExtendedIndex: null)),
+        ("Buds On", new(43)),
+    ];
+
+    /// <summary>The layout for a Bluetooth name such as "Galaxy Buds2 Pro (A1B2)", or null when the model is not recognised.</summary>
+    public static GalaxyBudsCharging? ForName(string name) =>
+        Models.FirstOrDefault(m => name.Contains(m.Name, StringComparison.OrdinalIgnoreCase)).Layout;
 }
 
 /// <summary>
@@ -151,12 +195,33 @@ public sealed class GalaxyBudsBatteryProvider(TimeProvider? timeProvider = null)
 
     protected override bool IsCandidate(string name) => LooksLikeGalaxyBuds(name);
 
-    protected override async Task<EarbudBattery?> ReadAsync(ulong address, CancellationToken cancellationToken)
+    /// <summary>Samsung's own service next to the standard serial port on Buds+, Live and Pro.</summary>
+    private static readonly Guid SamsungService = new("f8620674-a1ed-41ab-a8b9-de9ad655729d");
+
+    /// <summary>Start of the service id in which Samsung earbuds list their model.</summary>
+    private const string SamsungModelPrefix = "d908aab5-7a90-4cbe-8641-86a553db";
+
+    /// <summary>
+    /// Services to try, in order. Many brands sell "…Buds…" with the standard serial port, so that one is only opened
+    /// on earbuds known to be Samsung's; the other two services are Samsung's own.
+    /// </summary>
+    public static IReadOnlyList<Guid> ServicesFor(bool isSamsung) =>
+        isSamsung ? [ServiceBuds2, ServiceSpp, ServiceLegacy] : [ServiceBuds2, ServiceLegacy];
+
+    /// <summary>True when the name says so or, on renamed earbuds, when they list one of Samsung's services.</summary>
+    public static bool IsSamsung(string name, IEnumerable<Guid> services) =>
+        name.Contains("galaxy", StringComparison.OrdinalIgnoreCase) ||
+        services.Any(s => s == SamsungService || s.ToString("D").StartsWith(SamsungModelPrefix, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task<EarbudBattery?> ReadAsync(PairedBluetoothDevice device, CancellationToken cancellationToken)
     {
-        foreach (var (service, legacy) in new[] { (ServiceBuds2, false), (ServiceSpp, false), (ServiceLegacy, true) })
+        var charging = GalaxyBudsCharging.ForName(device.Name);
+        var isSamsung = IsSamsung(device.Name, []) ||
+                        IsSamsung(device.Name, await RfcommSession.ListServicesAsync(device.Address, ConnectTimeout, cancellationToken));
+        foreach (var service in ServicesFor(isSamsung))
         {
-            var status = await RfcommSession.ReadAsync(address, service, request: null,
-                bytes => GalaxyBudsFrames.FindStatus(bytes, legacy), ConnectTimeout, ListenTimeout, cancellationToken);
+            var status = await RfcommSession.ReadAsync(device.Address, service, request: null,
+                bytes => GalaxyBudsFrames.FindStatus(bytes, legacy: service == ServiceLegacy, charging), ConnectTimeout, ListenTimeout, cancellationToken);
             if (status is not null)
                 return status;
         }

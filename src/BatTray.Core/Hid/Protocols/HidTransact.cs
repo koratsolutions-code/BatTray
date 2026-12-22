@@ -6,14 +6,24 @@ internal static class HidTransact
     /// <summary>
     /// Writes <paramref name="request"/> as an output report (zero-padded to the collection's output length)
     /// and returns the first input report accepted by <paramref name="accept"/>, or null on timeout.
-    /// Unrelated reports (notifications, replies to other software) are skipped.
+    /// Unrelated reports (notifications, replies to other software) are skipped. Some dongles drop the write unless
+    /// an input report was read from the control pipe first: <paramref name="primeReportId"/> is that report's id.
     /// </summary>
     public static async Task<byte[]?> WriteReadAsync(
-        HidCollectionInfo collection, byte[] request, Func<byte[], bool> accept, TimeSpan timeout, CancellationToken ct)
+        HidCollectionInfo collection, byte[] request, Func<byte[], bool> accept, TimeSpan timeout, CancellationToken ct,
+        byte? primeReportId = null)
     {
         using var connection = HidConnection.OpenForReports(collection);
         if (connection is null)
             return null;
+
+        if (primeReportId is { } reportId)
+        {
+            // Only the read itself matters: its content is not used and it may fail.
+            var prime = new byte[Math.Max(1, collection.InputLength)];
+            prime[0] = reportId;
+            connection.GetInputReport(prime);
+        }
 
         connection.FlushInput();
         if (!await connection.WriteAsync(Pad(request, collection.OutputLength), ct))

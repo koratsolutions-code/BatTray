@@ -71,14 +71,17 @@ public class BrandProtocolTests
     }
 
     [Theory]
-    [InlineData(new byte[] { 0x00, 0x02, 0x00, 0xD0, 0x02 }, 720)]       // unnumbered: echo at [1]
-    [InlineData(new byte[] { 0x01, 0x09, 0x02, 0x00, 0xE8, 0x03 }, 1000)] // numbered: source, echo at [2]
-    public void Corsair_BragiValue(byte[] frame, int expected) =>
-        Assert.Equal(expected, CorsairProtocol.ParseBragiValue(frame));
+    [InlineData(new byte[] { 0x00, 0x01, 0x02, 0x00, 0xAC, 0x03, 0x00, 0x00 }, 0x09, 940)] // unnumbered, slot 1
+    [InlineData(new byte[] { 0x00, 0x02, 0x02, 0x00, 0xAC, 0x03, 0x00, 0x00 }, 0x0A, 940)] // slot 2: the source equals the echo
+    [InlineData(new byte[] { 0x01, 0x01, 0x02, 0x00, 0xCA, 0x03, 0x00, 0x00 }, 0x09, 970)] // numbered (report 0x01)
+    [InlineData(new byte[] { 0x01, 0x00, 0x02, 0x00, 0xD0, 0x02, 0x00, 0x00 }, 0x08, 720)] // the device itself
+    [InlineData(new byte[] { 0x01, 0x09, 0x02, 0x00, 0xE8, 0x03 }, 0x09, 1000)]            // whole address as the source
+    public void Corsair_BragiValue(byte[] frame, int target, int expected) =>
+        Assert.Equal(expected, CorsairProtocol.ParseBragiValue(frame, (byte)target));
 
     [Fact]
     public void Corsair_BragiValue_ErrorStatus_IsNull() =>
-        Assert.Null(CorsairProtocol.ParseBragiValue([0x00, 0x02, 0x05, 0x00, 0x00]));
+        Assert.Null(CorsairProtocol.ParseBragiValue([0x00, 0x01, 0x02, 0x05, 0x00, 0x00, 0x00, 0x00], 0x09));
 
     // ---------- HyperX ----------
 

@@ -110,6 +110,34 @@ internal static class RfcommSession
         return null;
     }
 
+    /// <summary>
+    /// The RFCOMM services a connected device lists in Windows' cached SDP records (nothing is sent to it); empty when
+    /// it is not connected or Windows does not know them.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> ListServicesAsync(ulong address, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var lookup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lookup.CancelAfter(timeout);
+        try
+        {
+            using var device = await BluetoothDevice.FromBluetoothAddressAsync(address).AsTask(lookup.Token);
+            if (device is null || device.ConnectionStatus != BluetoothConnectionStatus.Connected)
+                return [];
+            var result = await device.GetRfcommServicesAsync(BluetoothCacheMode.Cached).AsTask(lookup.Token);
+            var ids = new List<Guid>();
+            foreach (var service in result.Services)
+            {
+                ids.Add(service.ServiceId.Uuid);
+                service.Dispose();
+            }
+            return ids;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return []; // Windows did not answer in time
+        }
+    }
+
     private static void LogOnce(string key, string message)
     {
         if (Logged.TryAdd(key, 0))

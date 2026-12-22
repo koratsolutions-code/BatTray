@@ -4,19 +4,28 @@ namespace BatTray.Core.Providers;
 /// Frames of the Nothing / CMF earbuds RFCOMM protocol ("NT Link").
 /// </summary>
 /// <remarks>
-/// Frame: <c>55 60 01</c>, command (16-bit little-endian), payload length, <c>00</c>, sequence number, payload,
-/// CRC. The CRC is CRC-16/MODBUS (initial value 0xFFFF, reflected polynomial 0xA001) over everything before
-/// it, stored little-endian. The battery request is command 0xC007 with no payload (read-only); the reply
-/// (command 0xC007, or 0xE001 when pushed) holds a part count followed by (part, status) pairs: part 0x02 left,
+/// Frame: <c>55</c>, control (2 bytes), command (16-bit little-endian), payload length (16-bit little-endian),
+/// sequence number, payload and, when bit 0x20 of the first control byte is set, a CRC. The CRC is CRC-16/MODBUS
+/// (initial value 0xFFFF, reflected polynomial 0xA001) over everything before it, stored little-endian. Requests are
+/// sent as <c>55 60 01</c>, with a CRC. The battery request is command 0xC007 with no payload (read-only). A reply
+/// clears bit 15 of the command (0x4007); the earbuds also push the status by themselves as 0xE001, usually as
+/// <c>55 00 01</c> without a CRC. Both hold a part count followed by (part, status) pairs: part 0x02 left,
 /// 0x03 right, 0x04 case; status bit 7 = charging, bits 0–6 = level 0–100.
-/// Sources: community reverse engineering in radiance-project/ear-web, Vadim-Karpenko/ear-tray and
-/// pedrordgs/nothing-ear; cross-checked with BatteryHub's notes (tested there on a Nothing Ear (3a)).
+/// Sources: community reverse engineering in radiance-project/ear-web, Vadim-Karpenko/ear-tray,
+/// pedrordgs/nothing-ear and Gadgetbridge, and the Nothing Ear (2) capture published by Bharadwaj Raju.
 /// </remarks>
 public static class NothingEarFrames
 {
     public const ushort BatteryCommand = 0xC007;
     public const ushort BatteryPush = 0xE001;
     private const int HeaderLength = 8;
+    private const int CrcLength = 2;
+
+    /// <summary>First control byte: a CRC follows the payload.</summary>
+    private const byte ControlHasCrc = 0x20;
+
+    /// <summary>Set in requests and pushed messages, clear in replies.</summary>
+    private const ushort CommandRequestBit = 0x8000;
 
     /// <summary>CRC-16/MODBUS.</summary>
     public static ushort Crc16(ReadOnlySpan<byte> data)
@@ -36,7 +45,7 @@ public static class NothingEarFrames
     {
         if (payload.Length > byte.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(payload));
-        var frame = new byte[HeaderLength + payload.Length + 2];
+        var frame = new byte[HeaderLength + payload.Length + CrcLength];
         frame[0] = 0x55;
         frame[1] = 0x60;
         frame[2] = 0x01;
@@ -59,24 +68,28 @@ public static class NothingEarFrames
     public static EarbudBattery? FindStatus(ReadOnlySpan<byte> data)
     {
         EarbudBattery? found = null;
-        for (var i = 0; i + HeaderLength + 2 <= data.Length; i++)
+        for (var i = 0; i + HeaderLength <= data.Length; i++)
         {
-            if (data[i] != 0x55 || data[i + 1] != 0x60 || data[i + 2] != 0x01)
+            if (data[i] != 0x55)
                 continue;
-            var payloadLength = data[i + 5];
-            var total = HeaderLength + payloadLength + 2;
+            var hasCrc = (data[i + 1] & ControlHasCrc) != 0;
+            var command = (ushort)(data[i + 3] | data[i + 4] << 8);
+            var payloadLength = data[i + 5] | data[i + 6] << 8;
+            var total = HeaderLength + payloadLength + (hasCrc ? CrcLength : 0);
             if (i + total > data.Length)
                 continue;
             var frame = data.Slice(i, total);
-            var crc = (ushort)(frame[^2] | frame[^1] << 8);
-            if (Crc16(frame[..^2]) != crc)
+            if (hasCrc && Crc16(frame[..^CrcLength]) != (ushort)(frame[^2] | frame[^1] << 8))
                 continue;
 
-            var command = (ushort)(frame[3] | frame[4] << 8);
-            if ((command == BatteryCommand || command == BatteryPush) &&
+            if ((ushort)(command | CommandRequestBit) is BatteryCommand or BatteryPush &&
                 DecodeBattery(frame.Slice(HeaderLength, payloadLength)) is { } battery)
             {
                 found = battery;
+            }
+            else if (!hasCrc)
+            {
+                continue; // nothing vouches for this length: keep looking from the next byte
             }
             i += total - 1;
         }
@@ -136,7 +149,7 @@ public sealed class NothingEarBatteryProvider(TimeProvider? timeProvider = null)
 
     protected override bool IsCandidate(string name) => LooksLikeNothingEar(name);
 
-    protected override Task<EarbudBattery?> ReadAsync(ulong address, CancellationToken cancellationToken) =>
-        RfcommSession.ReadAsync(address, NtLinkService, NothingEarFrames.BatteryRequest(),
+    protected override Task<EarbudBattery?> ReadAsync(PairedBluetoothDevice device, CancellationToken cancellationToken) =>
+        RfcommSession.ReadAsync(device.Address, NtLinkService, NothingEarFrames.BatteryRequest(),
             bytes => NothingEarFrames.FindStatus(bytes), ConnectTimeout, ReplyTimeout, cancellationToken);
 }

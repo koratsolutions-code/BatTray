@@ -9,7 +9,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// <remarks>
 /// <para><b>Passive VT status</b> (nothing is sent): report 0x07 = <c>07 [conn] [dpi gear] [x dpi LE] [y dpi LE] [state] [%]
 /// … [mouse pid LE at 13..14]</c>; the low nibble of byte 1 is 0 receiver / 1 Bluetooth / 2 cable, state 1 = discharging,
-/// 2 = charging. The input report is 16 or 19 bytes (13 on some VT3 Max Gen 2 receivers, 1417 only). Legacy firmware
+/// 2 or 3 = charging, and level 0 = not measured yet. In the receiver's 19-byte report, bit 7 of byte 18 = the mouse is
+/// linked. The input report is 16 or 19 bytes (13 on some VT3 Max Gen 2 receivers, 1417 only). Legacy firmware
 /// (VT3 Pro 1215/4415, VT1 Pro Max 1233/4433, VT3 Pro Max receiver 1244) pushes <c>BB B0 [mode] [dpi lo] [dpi hi]
 /// [state] [%]</c>, where 0x7F while charging means "unknown". Sources: the official Rapoo Hub web driver
 /// (hub.rapoo.cn, VT_nrf54L decoder), github.com/PyFlat/Device-Battery-Info (RapooProtocol.cs),
@@ -55,6 +56,9 @@ public sealed class RapooProtocol : IHidBatteryProtocol
 
     /// <summary>The receiver whose firmware revision exposes a 13-byte status collection.</summary>
     private const ushort ShortStatusReceiver = 0x1417;
+
+    /// <summary>Length of the receiver report whose last byte carries the link flag.</summary>
+    private const int LinkFlagLength = 19;
 
     private static readonly TimeSpan PassiveTimeout = TimeSpan.FromSeconds(4);
     public const byte ReportId = 0xBA;
@@ -139,7 +143,8 @@ public sealed class RapooProtocol : IHidBatteryProtocol
 
     /// <summary>
     /// Decodes a passive status report (byte 0 = report id). <paramref name="legacy"/> selects the <c>BB B0</c> layout;
-    /// otherwise only report 0x07 is accepted. Returns null for transitions (state 0), bad lengths or levels.
+    /// otherwise only report 0x07 is accepted. Returns null for transitions (state 0), bad lengths or levels, and reports
+    /// of a receiver without its mouse. The level is null when the mouse does not know it.
     /// </summary>
     public static StatusReport? ParseStatusReport(ReadOnlySpan<byte> f, bool legacy)
     {
@@ -157,6 +162,8 @@ public sealed class RapooProtocol : IHidBatteryProtocol
             };
             if (link == Link.Unknown)
                 return null;
+            if (link == Link.Receiver && f.Length >= LinkFlagLength && (f[LinkFlagLength - 1] & 0x80) == 0)
+                return null; // mouse not linked: the level is an old one
             state = f[7];
             percent = f[8];
             if (f.Length >= 15)
@@ -172,11 +179,13 @@ public sealed class RapooProtocol : IHidBatteryProtocol
             return null;
         }
 
-        if (state is not (1 or 2))
+        if (state is not (1 or 2) && (legacy || state != 3))
             return null;
-        var charging = state == 2;
+        var charging = state != 1;
+        // Switched off on its cable, a mouse reports "charging, 1 %" whatever its level is.
+        var measured = percent != 0 && !(percent == 1 && charging && link == Link.Cable);
         if (percent <= 100)
-            return new StatusReport(new HidBatteryReading(percent, charging), link, mousePid is 0 ? null : mousePid);
+            return new StatusReport(new HidBatteryReading(measured ? percent : null, charging), link, mousePid is 0 ? null : mousePid);
         // Legacy firmware reports 0x7F while charging when it does not know the level.
         return legacy && charging && percent == 0x7F
             ? new StatusReport(new HidBatteryReading(null, true), link, null)

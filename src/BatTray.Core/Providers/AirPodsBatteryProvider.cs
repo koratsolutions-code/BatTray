@@ -47,6 +47,7 @@ public static class AppleProximity
         0x2010, // Beats Flex
         0x2017, // Beats Studio Pro
         0x2025, // Beats Solo 4
+        0x2038, // Beats 360
     ];
 
     /// <summary>True for Apple audio model ids (0x20xx), the only ones whose broadcasts are used.</summary>

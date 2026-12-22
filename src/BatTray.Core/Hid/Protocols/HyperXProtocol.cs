@@ -14,7 +14,8 @@ namespace BatTray.Core.Hid.Protocols;
 /// Kingston Cloud II / Cloud Flight S), github.com/davidsantanaalves/HyperBatteryMonitor (Cloud Stinger Core),
 /// github.com/PMarinov1994/ngenuity-linux-cli (Pulsefire Haste 2). Cross-checked with BatteryHub's notes, which report
 /// hardware tests of Cloud III Wireless 03F0:0C9D, Haste 2 Core 03F0:0AB5, Haste 2 03F0:0F98, Haste 2 Mini 03F0:0DA0,
-/// Stinger Core 03F0:0A93 / 0A8E and Kingston 0951:1713 / 173F.
+/// Stinger Core 03F0:0A93 / 0A8E and Kingston 0951:1713 / 173F. The pre-read of the Kingston Cloud II dongle and the query
+/// limits of the Cloud Stinger 2 come from the same notes; the latter are confirmed by an owner in HaloBattery's notes.
 /// </remarks>
 public sealed class HyperXProtocol : IHidBatteryProtocol
 {
@@ -34,6 +35,9 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
 
         /// <summary>Cloud II Wireless (HP): <c>06 FF BB 02/03 00</c> → [7] = %, [4]==1 charging.</summary>
         CloudIIWireless,
+
+        /// <summary>Cloud Stinger 2 Wireless: the Cloud II frames, <c>01</c> → [4]==1 linked first; few queries (see <see cref="QueryGate"/>).</summary>
+        Stinger2,
 
         /// <summary>Cloud Alpha 2: <c>52 01</c> connected, <c>50 02</c> → [2] = %, [3]==1 charging.</summary>
         Alpha2,
@@ -65,7 +69,7 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         new(0x03F0, 0x098D, "HyperX Cloud Alpha Wireless", DeviceKind.Headset, Family.CloudAlphaWireless),
         new(0x03F0, 0x0696, "HyperX Cloud II Wireless", DeviceKind.Headset, Family.CloudIIWireless),
         new(0x03F0, 0x018B, "HyperX Cloud II Wireless", DeviceKind.Headset, Family.CloudIIWireless),
-        new(0x03F0, 0x0D93, "HyperX Cloud II Wireless", DeviceKind.Headset, Family.CloudIIWireless),
+        new(0x03F0, 0x0D93, "HyperX Cloud Stinger 2 Wireless", DeviceKind.Headset, Family.Stinger2),
         new(0x0951, 0x1718, "HyperX Cloud II Wireless", DeviceKind.Headset, Family.CloudIIKingston),
         new(0x0951, 0x16EA, "HyperX Cloud Flight S", DeviceKind.Headset, Family.CloudIIKingston),
         new(0x0951, 0x16EB, "HyperX Cloud Flight S", DeviceKind.Headset, Family.CloudIIKingston),
@@ -91,9 +95,31 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
     private static readonly HashSet<(ushort, ushort)> StingerRereadReceivers =
         [(0x03F0, 0x0A93), (0x03F0, 0x0A8E), (0x0951, 0x1713), (0x0951, 0x173F)];
 
-    /// <summary>When each Haste 2 dongle last reported its mouse linked (keyed by receiver id); first sight counts as settled.</summary>
-    private static readonly ConcurrentDictionary<string, DateTime> HasteLinkedSince = new();
+    /// <summary>The Pulsefire Haste 2 Wireless on its USB cable, where the link query always answers "not linked".</summary>
+    private const ushort Haste2Cable = 0x0D97;
+
+    /// <summary>The Kingston Cloud II dongle: it drops a query unless input report 0x06 was read on the same handle first.</summary>
+    private const ushort KingstonCloudII = 0x1718;
+
+    /// <summary>Query limits of each Cloud Stinger 2 receiver (keyed by receiver id).</summary>
+    private static readonly ConcurrentDictionary<string, QueryGate> Stinger2Gates = new();
+
+    /// <summary>
+    /// When each Haste 2 last reported its link up (keyed by receiver id). First sight of a dongle counts as settled;
+    /// a mouse seen on its cable only when BatTray has just started, because plugging it in may have powered it on.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, TimeSpan> HasteLinkedSince = new();
     private static readonly ConcurrentDictionary<string, byte> HasteSeen = new();
+
+    /// <summary>Receivers first seen this soon after the start were already plugged in.</summary>
+    private static readonly TimeSpan StartupPeriod = TimeSpan.FromSeconds(30);
+
+    private readonly TimeSpan _created = Clock;
+
+    /// <summary>Time since Windows started: unlike the time of day, it never goes back.</summary>
+    private static TimeSpan Clock => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    private bool JustStarted => Clock - _created < StartupPeriod;
 
     public string Name => "HyperX";
 
@@ -109,11 +135,12 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
             Family.CloudFlight => await ReadCloudFlightAsync(collection, cancellationToken),
             Family.CloudAlphaWireless => await ReadCloudAlphaAsync(collection, cancellationToken),
             Family.CloudIIWireless => await ReadCloudIIAsync(collection, cancellationToken),
+            Family.Stinger2 => await ReadStinger2Async(receiver.Id, collection, cancellationToken),
             Family.Alpha2 => await ReadAlpha2Async(collection, cancellationToken),
-            Family.Haste2 => await ReadHaste2Async(receiver.Id, collection, cancellationToken),
+            Family.Haste2 => await ReadHaste2Async(receiver.Id, collection, model.ProductId == Haste2Cable, cancellationToken),
             Family.Cloud3 => await ReadCloud3Async(collection, cancellationToken),
             Family.Cloud3S => await ReadCloud3SAsync(collection, cancellationToken),
-            Family.CloudIIKingston => await ReadCloudIIKingstonAsync(collection, cancellationToken),
+            Family.CloudIIKingston => await ReadCloudIIKingstonAsync(collection, model.ProductId == KingstonCloudII, cancellationToken),
             Family.StingerCore => await ReadStingerCoreAsync(collection,
                 StingerRereadReceivers.Contains((receiver.VendorId, receiver.ProductId)), cancellationToken),
             _ => null,
@@ -144,17 +171,85 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         return percent is { } p and <= 100 ? new HidBatteryReading(p, charging is null ? null : charging == 1) : null;
     }
 
+    private static Task<byte[]?> QueryCloudIIAsync(HidCollectionInfo c, byte cmd, CancellationToken ct) =>
+        HidTransact.WriteReadAsync(c, [0x06, 0xFF, 0xBB, cmd, 0x00],
+            f => f.Length >= 8 && f[0] == 0x06 && f[1] == 0xFF && f[2] == 0xBB && f[3] == cmd, Timeout, ct);
+
     private static async Task<HidBatteryReading?> ReadCloudIIAsync(HidCollectionInfo c, CancellationToken ct)
     {
-        async Task<byte[]?> Query(byte cmd) =>
-            await HidTransact.WriteReadAsync(c, [0x06, 0xFF, 0xBB, cmd, 0x00],
-                f => f.Length >= 8 && f[0] == 0x06 && f[1] == 0xFF && f[2] == 0xBB && f[3] == cmd, Timeout, ct);
-
-        var level = await Query(0x02);
+        var level = await QueryCloudIIAsync(c, 0x02, ct);
         if (level is null || level[7] is 0 or > 100)
             return null;
-        var charging = await Query(0x03);
+        var charging = await QueryCloudIIAsync(c, 0x03, ct);
         return new HidBatteryReading(level[7], charging is null ? null : charging[4] == 1);
+    }
+
+    private async Task<HidBatteryReading?> ReadStinger2Async(string receiverId, HidCollectionInfo c, CancellationToken ct)
+    {
+        // Bursts of queries can knock this headset off its link, so rounds are spaced and back off after a failure.
+        // The provider keeps showing the last reading in between.
+        var gate = Stinger2Gates.GetOrAdd(receiverId, _ => new QueryGate(Clock, JustStarted));
+        if (!gate.TryBegin(Clock))
+            return null;
+
+        // Nothing else is asked while the headset is off.
+        var link = await QueryCloudIIAsync(c, 0x01, ct);
+        if (link is not null && link[4] != 0x01)
+        {
+            gate.Succeeded();
+            return null;
+        }
+        var level = link is null ? null : await QueryCloudIIAsync(c, 0x02, ct);
+        if (level is null || level[7] is 0 or > 100)
+        {
+            gate.Failed(Clock);
+            return null;
+        }
+        gate.Succeeded();
+        var charging = await QueryCloudIIAsync(c, 0x03, ct);
+        return new HidBatteryReading(level[7], charging is null ? null : charging[4] is 1 or 2);
+    }
+
+    /// <summary>A receiver or cable plugged in again counts as new.</summary>
+    public void ReceiverRemoved(string receiverId)
+    {
+        Stinger2Gates.TryRemove(receiverId, out _);
+        HasteLinkedSince.TryRemove(receiverId, out _);
+        HasteSeen.TryRemove(receiverId, out _);
+    }
+
+    /// <summary>
+    /// Limits how often a receiver is queried: about one round a minute, a pause of 15 s for a receiver plugged in while the
+    /// app runs, and a growing pause (2 to 30 minutes) while rounds fail. Times come from a clock that never goes back.
+    /// </summary>
+    public sealed class QueryGate(TimeSpan firstSeen, bool appJustStarted)
+    {
+        /// <summary>Slightly under the one-minute poll, so timer jitter does not skip every other round.</summary>
+        public static readonly TimeSpan Interval = TimeSpan.FromSeconds(55);
+
+        public static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
+
+        private TimeSpan _notBefore = appJustStarted ? firstSeen : firstSeen + SettleTime;
+        private int _failures;
+
+        /// <summary>True when a round may start now; it counts as started.</summary>
+        public bool TryBegin(TimeSpan now)
+        {
+            if (now < _notBefore)
+                return false;
+            _notBefore = now + Interval;
+            return true;
+        }
+
+        public void Succeeded() => _failures = 0;
+
+        public void Failed(TimeSpan now)
+        {
+            _failures = Math.Min(_failures + 1, 5);
+            var backoff = TimeSpan.FromMinutes(1 << _failures);
+            _notBefore = now + (backoff < MaxBackoff ? backoff : MaxBackoff);
+        }
     }
 
     private static async Task<HidBatteryReading?> ReadAlpha2Async(HidCollectionInfo c, CancellationToken ct)
@@ -169,17 +264,18 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         return status is null ? null : ParseAlpha2Status(status);
     }
 
-    private static async Task<HidBatteryReading?> ReadHaste2Async(string receiverId, HidCollectionInfo c, CancellationToken ct)
+    private async Task<HidBatteryReading?> ReadHaste2Async(string receiverId, HidCollectionInfo c, bool wired, CancellationToken ct)
     {
         // After a reconnect the dongle floods the channel with unrelated reports, so a missing link reply is not
-        // fatal: the battery query decides.
-        var link = await HidTransact.WriteReadAsync(c, [0x52, 0x01],
+        // fatal: the battery query decides. On the cable the mouse is always there, whatever the link query says.
+        var link = wired ? null : await HidTransact.WriteReadAsync(c, [0x52, 0x01],
             f => f.Length >= 3 && f[0] == 0x53 && f[1] == 0x01, TimeSpan.FromSeconds(1), ct);
         var linked = link is null || link[2] != 0;
         if (!linked)
         {
+            HasteSeen.TryAdd(receiverId, 0);
             HasteLinkedSince.TryRemove(receiverId, out _);
-            return null; // mouse off or out of range
+            return null; // mouse off or out of range: its next link-up starts the settle window
         }
 
         var status = await HidTransact.WriteReadAsync(c, [0x50, 0x02],
@@ -188,15 +284,15 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
             return null;
 
         // First sight of this dongle in this session: assume the mouse has been on for a while. After the mouse
-        // was seen off, the link-up time starts the settle window.
-        var now = DateTime.UtcNow;
-        var firstSight = HasteSeen.TryAdd(receiverId, 0);
-        var since = HasteLinkedSince.GetOrAdd(receiverId, firstSight ? now - HasteSettleTime : now);
+        // was seen off, or its cable was plugged in, the settle window starts now.
+        var now = Clock;
+        var alreadyOn = HasteSeen.TryAdd(receiverId, 0) && (!wired || JustStarted);
+        var since = HasteLinkedSince.GetOrAdd(receiverId, alreadyOn ? now - HasteSettleTime : now);
         return IsHasteSettled(since, now) ? reading : null;
     }
 
     /// <summary>True once the mouse has been linked for the settle time (its first readings are unreliable).</summary>
-    public static bool IsHasteSettled(DateTime linkedSince, DateTime now) => now - linkedSince >= HasteSettleTime;
+    public static bool IsHasteSettled(TimeSpan linkedSince, TimeSpan now) => now - linkedSince >= HasteSettleTime;
 
     private static async Task<HidBatteryReading?> ReadCloud3Async(HidCollectionInfo c, CancellationToken ct)
     {
@@ -228,10 +324,12 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         return new HidBatteryReading(percent, charge is null ? null : charge is 1 or 2);
     }
 
-    private static async Task<HidBatteryReading?> ReadCloudIIKingstonAsync(HidCollectionInfo c, CancellationToken ct)
+    private static async Task<HidBatteryReading?> ReadCloudIIKingstonAsync(HidCollectionInfo c, bool prime, CancellationToken ct)
     {
+        // The Cloud II dongle also accepts a single write per handle: every query opens its own.
         async Task<byte[]?> Query(byte cmd) =>
-            await HidTransact.WriteReadAsync(c, BuildCloudIIKingstonRequest(cmd), f => IsCloudIIKingstonReply(f, cmd), Timeout, ct);
+            await HidTransact.WriteReadAsync(c, BuildCloudIIKingstonRequest(cmd), f => IsCloudIIKingstonReply(f, cmd), Timeout, ct,
+                primeReportId: prime ? (byte)0x06 : null);
 
         var level = await Query(0x02);
         if (level is null || level[7] > 100)
@@ -387,9 +485,10 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
         Family.Cloud3 => c.UsagePage >= 0xFF00 && c.OutputLength >= 62 && c.InputLength >= 62,
         // Windows lists the 64/64-byte collection under page 0x01C0, not a vendor page.
         Family.Cloud3S => c.OutputLength == 64 && c.InputLength == 64,
-        Family.CloudIIKingston when model.ProductId == 0x1718 => c.OutputLength == 62 && c.InputLength > 0,
+        Family.CloudIIKingston when model.ProductId == KingstonCloudII => c.OutputLength == 62 && c.InputLength > 0,
         Family.CloudIIKingston => c.Is(0xFF13, 0x0001) && c.InputLength == 62 && c.OutputLength == 62,
         Family.StingerCore => c.Is(0xFF00, 0x0001) && c.FeatureLength >= 32,
+        Family.Stinger2 => c.Is(0xFF90, 0x0303) && c.OutputLength >= 5 && c.InputLength >= 8,
         Family.Haste2 => c.UsagePage >= 0xFF00 && c.OutputLength >= 2 && c.InputLength >= 8,
         _ => c.UsagePage >= 0xFF00 && c.OutputLength >= 3 && c.InputLength >= 3,
     };
@@ -397,6 +496,7 @@ public sealed class HyperXProtocol : IHidBatteryProtocol
     private static int Preference(Model model, HidCollectionInfo c) => model.Family switch
     {
         Family.CloudIIWireless => c.Is(0xFF90, 0x0303) ? 0 : 1,
+        Family.CloudIIKingston => c.Is(0xFF13, 0x0001) ? 0 : 1, // the only collection the Cloud II dongle answers on
         Family.Alpha2 => c.Is(0xFF13, 0xFF00) ? 0 : c.UsagePage == 0xFF13 ? 1 : 2,
         _ => 0,
     };
