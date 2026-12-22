@@ -92,9 +92,11 @@ public sealed class BleGattBatteryProvider : IBatteryProvider
         }
 
         GattDeviceService? service = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(ReadTimeout);
         try
         {
-            service = await GattDeviceService.FromIdAsync(info.Id).AsTask(ct);
+            service = await GattDeviceService.FromIdAsync(info.Id).AsTask(timeout.Token);
             if (service?.Device is null)
             {
                 service?.Dispose();
@@ -106,7 +108,7 @@ public sealed class BleGattBatteryProvider : IBatteryProvider
             CoreDiagnostics.Write($"[{Name}] Battery service found: {entry.Name} ({entry.DeviceId}, {entry.Kind}).");
             return entry;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             CoreDiagnostics.Write($"[{Name}] Could not open battery service {info.Name}: {ex.Message}");
             service?.Dispose();
@@ -203,9 +205,11 @@ public sealed class BleGattBatteryProvider : IBatteryProvider
 
         private async Task<GattCharacteristic?> FindCharacteristicAsync(CancellationToken ct)
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(ReadTimeout);
             var result = await _service
                 .GetCharacteristicsForUuidAsync(GattCharacteristicUuids.BatteryLevel, BluetoothCacheMode.Uncached)
-                .AsTask(ct);
+                .AsTask(timeout.Token);
 
             if (result.Status != GattCommunicationStatus.Success || result.Characteristics.Count == 0)
             {
@@ -221,12 +225,14 @@ public sealed class BleGattBatteryProvider : IBatteryProvider
             if (_characteristic is null || !_characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify))
                 return;
 
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(ReadTimeout);
             try
             {
                 _characteristic.ValueChanged += OnValueChanged;
                 var status = await _characteristic
                     .WriteClientCharacteristicConfigurationDescriptorAsync(GattClientCharacteristicConfigurationDescriptorValue.Notify)
-                    .AsTask(ct);
+                    .AsTask(timeout.Token);
                 _subscribed = status == GattCommunicationStatus.Success;
                 if (!_subscribed)
                 {
@@ -234,7 +240,7 @@ public sealed class BleGattBatteryProvider : IBatteryProvider
                     Report($"notifications unavailable: {status}");
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _characteristic.ValueChanged -= OnValueChanged;
                 Report($"notifications unavailable: {ex.Message}");

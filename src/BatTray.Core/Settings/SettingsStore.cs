@@ -25,9 +25,15 @@ public sealed class SettingsStore
 
     public string Path { get; }
 
-    /// <summary>Returns the saved settings, or defaults when the file is missing or unreadable.</summary>
+    private bool _unreadable;
+
+    /// <summary>
+    /// Returns the saved settings, or defaults when the file is missing or unreadable (the next
+    /// <see cref="Save"/> then keeps a copy of the unreadable file).
+    /// </summary>
     public AppSettings Load()
     {
+        _unreadable = false;
         try
         {
             if (!File.Exists(Path))
@@ -36,8 +42,9 @@ public sealed class SettingsStore
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path), JsonOptions);
             return (settings ?? new AppSettings()).Normalize();
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            _unreadable = true;
             CoreDiagnostics.Write($"Settings file unreadable ({ex.Message}); using defaults.");
             return new AppSettings();
         }
@@ -49,6 +56,12 @@ public sealed class SettingsStore
         var directory = System.IO.Path.GetDirectoryName(Path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
+
+        if (_unreadable)
+        {
+            UnreadableFile.Keep(Path);
+            _unreadable = false;
+        }
 
         var temp = Path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(settings.Normalize(), JsonOptions));

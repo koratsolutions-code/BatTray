@@ -78,7 +78,7 @@ public partial class UpdateDialog : Window
             Status.Text = L.Downloading(0);
             path = await new UpdateDownloader().DownloadAsync(installer, progress: progress, cancellationToken: _download.Token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_download.IsCancellationRequested)
         {
             return; // the dialog was closed
         }
@@ -88,7 +88,7 @@ public partial class UpdateDialog : Window
             Fail(L.VerifyFailed);
             return;
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             Log.Error("Update download failed.", ex);
             Fail(L.DownloadFailed(ex.Message));
@@ -99,7 +99,7 @@ public partial class UpdateDialog : Window
         try
         {
             // msiexec shows the installer; BatTray closes so its files can be replaced.
-            Process.Start(new ProcessStartInfo("msiexec.exe")
+            Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
             {
                 ArgumentList = { "/i", path },
                 UseShellExecute = false,

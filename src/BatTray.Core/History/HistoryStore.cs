@@ -28,8 +28,10 @@ public sealed class HistoryStore
             if (!File.Exists(Path))
                 return new Dictionary<string, IReadOnlyList<HistoryPoint>>();
             var data = JsonSerializer.Deserialize<Dictionary<string, List<HistoryPoint>>>(File.ReadAllText(Path), JsonOptions);
-            return data?.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<HistoryPoint>)kv.Value, StringComparer.OrdinalIgnoreCase)
-                ?? new Dictionary<string, IReadOnlyList<HistoryPoint>>();
+            // Ids that differ only in case are the same device (seen in damaged or hand-edited files).
+            return (data ?? []).Where(kv => kv.Value is not null)
+                .GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<HistoryPoint>)g.SelectMany(kv => kv.Value).ToList(), StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {

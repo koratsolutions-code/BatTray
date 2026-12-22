@@ -194,16 +194,14 @@ Estimates are stored in `%AppData%\KoratSolutions\BatTray\estimates.json`.
 
 
 ## Code signing policy
-Installers are built from this repository's source by the [Build workflow](.github/workflows/build.yml) on
-GitHub Actions. Code signing is being set up with SignPath Foundation; until it is approved, the installer is
-unsigned.
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+BatTray's installers are **not code-signed yet**, so Windows may warn you when you run one. Each release publishes the
+SHA-256 of its installer, and BatTray checks it before installing an update. Every change is also built and tested in
+the open by the [Build workflow](.github/workflows/build.yml) on GitHub Actions.
 
 - Committers and reviewers: [Korat Solutions](https://github.com/koratsolutions-code)
 - Approvers: [Korat Solutions](https://github.com/koratsolutions-code)
 
-Every change from outside the team (pull requests) is reviewed before it is merged, and every signed release is
+Every change from outside the team (pull requests) is reviewed before it is merged, and every release is
 approved by hand.
 
 **Privacy:** this program will not transfer any information to other networked systems unless specifically

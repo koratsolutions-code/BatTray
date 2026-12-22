@@ -39,6 +39,13 @@ public sealed class BatteryHistory
 
     public bool IsDirty { get; private set; }
 
+    /// <summary>Asks for another save, after one that failed.</summary>
+    public void MarkDirty()
+    {
+        lock (_lock)
+            IsDirty = true;
+    }
+
     /// <summary>Stores the current readings.</summary>
     public void Record(IEnumerable<Device> devices, DateTimeOffset now)
     {

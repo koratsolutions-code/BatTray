@@ -22,8 +22,14 @@ public sealed record HotkeyGesture(ModifierKeys Modifiers, Key Key)
                 case "alt": modifiers |= ModifierKeys.Alt; break;
                 case "shift": modifiers |= ModifierKeys.Shift; break;
                 case "win" or "windows": modifiers |= ModifierKeys.Windows; break;
+                case [>= '0' and <= '9'] digit: // written as the digit itself, not as Key.D0–D9
+                    if (key is not null)
+                        return null;
+                    key = Key.D0 + (digit[0] - '0');
+                    break;
                 default:
-                    if (key is not null || !Enum.TryParse<Key>(raw, ignoreCase: true, out var k) || IsModifierKey(k) || k == Key.None)
+                    // Enum.TryParse would read a number as a raw key code.
+                    if (key is not null || char.IsAsciiDigit(raw[0]) || !Enum.TryParse<Key>(raw, ignoreCase: true, out var k) || IsModifierKey(k) || k == Key.None)
                         return null;
                     key = k;
                     break;

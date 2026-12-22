@@ -30,15 +30,34 @@ internal static class RfcommSession
         CancellationToken cancellationToken)
         where T : class
     {
-        using var device = await BluetoothDevice.FromBluetoothAddressAsync(address).AsTask(cancellationToken);
-        if (device is null || device.ConnectionStatus != BluetoothConnectionStatus.Connected)
-            return null;
+        BluetoothDevice? found = null;
+        RfcommDeviceService rfcomm;
+        try
+        {
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            lookup.CancelAfter(connectTimeout);
+            found = await BluetoothDevice.FromBluetoothAddressAsync(address).AsTask(lookup.Token);
+            if (found is null || found.ConnectionStatus != BluetoothConnectionStatus.Connected)
+            {
+                found?.Dispose();
+                return null;
+            }
 
-        var services = await device.GetRfcommServicesForIdAsync(RfcommServiceId.FromUuid(service), BluetoothCacheMode.Cached)
-            .AsTask(cancellationToken);
-        if (services.Error != BluetoothError.Success || services.Services.Count == 0)
-            return null;
-        var rfcomm = services.Services[0];
+            var services = await found.GetRfcommServicesForIdAsync(RfcommServiceId.FromUuid(service), BluetoothCacheMode.Cached)
+                .AsTask(lookup.Token);
+            if (services.Error != BluetoothError.Success || services.Services.Count == 0)
+            {
+                found.Dispose();
+                return null;
+            }
+            rfcomm = services.Services[0];
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            found?.Dispose();
+            return null; // Windows did not answer in time
+        }
+        using var device = found;
 
         using var socket = new StreamSocket();
         try

@@ -34,16 +34,19 @@ public sealed partial class UpdateChecker
     }
 
     /// <summary>The latest release when it is newer than <paramref name="current"/>, otherwise null.</summary>
+    /// <exception cref="HttpRequestException">GitHub could not be reached or refused the request.</exception>
+    /// <exception cref="InvalidOperationException">GitHub's answer does not describe a release.</exception>
     public async Task<ReleaseInfo?> FindNewerAsync(Version current, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApi);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("BatTray", current.ToString(3)));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         using var response = await _http.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            return null;
+        // An error (e.g. 403, too many requests) must not look like "up to date".
+        response.EnsureSuccessStatusCode();
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        return Parse(json) is { } release && release.Version > Normalize(current) ? release : null;
+        var release = Parse(json) ?? throw new InvalidOperationException("GitHub's answer does not describe a release.");
+        return release.Version > Normalize(current) ? release : null;
     }
 
     /// <summary>

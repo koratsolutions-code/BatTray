@@ -10,10 +10,15 @@ namespace BatTray.Core.Updates;
 /// </summary>
 public sealed class UpdateDownloader
 {
-    private readonly HttpClient _http;
+    private static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromSeconds(60);
 
-    public UpdateDownloader(HttpClient? http = null)
+    private readonly HttpClient _http;
+    private readonly TimeSpan _stallTimeout;
+
+    /// <param name="stallTimeout">The download fails when no data arrives for this long (default: one minute).</param>
+    public UpdateDownloader(HttpClient? http = null, TimeSpan? stallTimeout = null)
     {
+        _stallTimeout = stallTimeout ?? DefaultStallTimeout;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
     }
 
@@ -23,6 +28,7 @@ public sealed class UpdateDownloader
 
     /// <summary>Downloads and verifies the installer; returns the path of the verified file.</summary>
     /// <param name="progress">Fraction downloaded, 0–1.</param>
+    /// <exception cref="IOException">The connection stopped sending data.</exception>
     /// <exception cref="InvalidDataException">The file is not the one GitHub described (wrong size or SHA-256).</exception>
     public async Task<string> DownloadAsync(ReleaseAsset asset, string? folder = null, IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
@@ -38,23 +44,26 @@ public sealed class UpdateDownloader
 
         var target = Path.Combine(folder, asset.Name);
         var partial = target + ".part";
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stall.CancelAfter(_stallTimeout);
         try
         {
             using (var request = new HttpRequestMessage(HttpMethod.Get, asset.Url))
             {
                 request.Headers.UserAgent.Add(new ProductInfoHeaderValue("BatTray", "update"));
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength is { } length && length != asset.Size)
                     throw new InvalidDataException("The installer does not have the expected size.");
 
-                await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+                await using var source = await response.Content.ReadAsStreamAsync(stall.Token);
                 await using var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None);
                 var buffer = new byte[81920];
                 long total = 0;
                 int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+                while ((read = await source.ReadAsync(buffer, stall.Token)) > 0)
                 {
+                    stall.CancelAfter(_stallTimeout);
                     total += read;
                     if (total > asset.Size)
                         throw new InvalidDataException("The installer is larger than expected.");
@@ -65,11 +74,16 @@ public sealed class UpdateDownloader
                     throw new InvalidDataException("The installer download is incomplete.");
             }
 
-            if (!HashMatches(partial, asset.Sha256))
+            if (!await Task.Run(() => HashMatches(partial, asset.Sha256), cancellationToken))
                 throw new InvalidDataException("The installer's SHA-256 does not match the one published on GitHub.");
 
             File.Move(partial, target, overwrite: true);
             return target;
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            TryDelete(partial);
+            throw new IOException("The connection stopped responding.", ex);
         }
         catch
         {

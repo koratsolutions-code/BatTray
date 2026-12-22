@@ -62,6 +62,9 @@ public static class L
     public static string CustomizeDevicesTip => T("Rename devices and change their icons", "Cambia nombres e iconos");
     public static string Settings => T("Settings…", "Ajustes…");
     public static string StartWithWindows => T("Start with Windows", "Iniciar con Windows");
+    public static string StartBlockedByWindows => T(
+        "Turned off in Windows (Task Manager › Startup apps). Tick the box to turn it on again.",
+        "Desactivado en Windows (Administrador de tareas › Aplicaciones de arranque). Marca la casilla para volver a activarlo.");
     public static string SaveDiagnostics => T("Save diagnostics report…", "Guardar informe de diagnóstico…");
     public static string SaveDiagnosticsTip => T("Lists every device found, including unsupported receivers", "Lista todos los dispositivos encontrados, incluidos los receptores no soportados");
     public static string OpenLogFolder => T("Open log folder", "Abrir carpeta de registros");

@@ -15,6 +15,7 @@ internal sealed record SettingsContext(
     Func<AppSettings> Get,
     Action<Func<AppSettings, AppSettings>> Update,
     Func<bool> IsStartWithWindows,
+    Func<bool> IsStartOverridden,
     Action<bool> SetStartWithWindows,
     Func<Task<ReleaseInfo?>> CheckForUpdate,
     Action<ReleaseInfo> OpenUpdate,
@@ -46,6 +47,7 @@ public partial class SettingsWindow : Window
     internal static void ShowSingle(SettingsContext context)
     {
         _open ??= new SettingsWindow(context);
+        _open.ShowStartState(); // may have been changed in Windows since the window was opened
         _open.Show();
         if (_open.WindowState == WindowState.Minimized)
             _open.WindowState = WindowState.Normal;
@@ -93,6 +95,7 @@ public partial class SettingsWindow : Window
         ThemeLight.Content = L.Light;
         ThemeDark.Content = L.Dark;
         StartBox.Content = L.StartWithWindows;
+        StartHint.Text = L.StartBlockedByWindows;
         HotkeyBox.Content = L.Hotkey;
         HotkeyHint.Text = L.HotkeyHint;
         UpdatesBox.Content = L.CheckForUpdates;
@@ -123,7 +126,7 @@ public partial class SettingsWindow : Window
 
         (s.Language switch { "en" => LangEn, "es" => LangEs, _ => LangAuto }).IsChecked = true;
         (s.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeAuto }).IsChecked = true;
-        StartBox.IsChecked = _context.IsStartWithWindows();
+        ShowStartState();
         HotkeyBox.IsChecked = s.HotkeyEnabled;
         HotkeyText.Text = HotkeyGesture.Parse(s.Hotkey)?.ToString() ?? AppSettings.DefaultHotkey;
         HotkeyText.IsEnabled = s.HotkeyEnabled;
@@ -239,7 +242,18 @@ public partial class SettingsWindow : Window
         _context.Update(s => s with { Theme = theme });
     }
 
-    private void OnStartClick(object sender, RoutedEventArgs e) => _context.SetStartWithWindows(StartBox.IsChecked == true);
+    private void OnStartClick(object sender, RoutedEventArgs e)
+    {
+        _context.SetStartWithWindows(StartBox.IsChecked == true);
+        ShowStartState();
+    }
+
+    /// <summary>Shows what Windows will really do, including a switch-off made in Task Manager.</summary>
+    private void ShowStartState()
+    {
+        StartBox.IsChecked = _context.IsStartWithWindows();
+        StartHint.Visibility = _context.IsStartOverridden() ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnHotkeyClick(object sender, RoutedEventArgs e)
     {

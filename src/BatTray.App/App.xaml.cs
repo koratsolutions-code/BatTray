@@ -75,6 +75,7 @@ public partial class App : Application
     private Version? _notifiedUpdate;
     private static readonly TimeSpan FirstUpdateCheck = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(24);
+    private static readonly TimeSpan UpdateRetryInterval = TimeSpan.FromMinutes(30); // after a failed check (e.g. no network yet)
 
     /// <summary>Container id Windows gives to built-in devices (laptop keyboard, speakers…).</summary>
     private static readonly Guid BuiltInContainer = new("00000000-0000-0000-ffff-ffffffffffff");
@@ -531,6 +532,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            _estimator.MarkDirty(); // try again on the next save
             Log.Error($"Could not save estimates to {_estimateStore.Path}.", ex);
         }
     }
@@ -558,6 +560,7 @@ public partial class App : Application
             () => _settings,
             UpdateSettings,
             AutoStart.IsEnabled,
+            AutoStart.IsOverridden,
             SetStartWithWindows,
             () => CheckForUpdateAsync(manual: true),
             OpenUpdate,
@@ -596,7 +599,7 @@ public partial class App : Application
 
     private void SetStartWithWindows(bool enabled)
     {
-        AutoStart.SetEnabled(enabled);
+        AutoStart.SetByUser(enabled);
         RefreshUi();
     }
 
@@ -626,6 +629,8 @@ public partial class App : Application
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
+            if (_updateTimer is not null)
+                _updateTimer.Interval = UpdateRetryInterval;
             Log.Info($"Update check failed: {ex.Message}");
             if (manual)
                 throw;
@@ -648,6 +653,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            _history.MarkDirty(); // try again on the next save
             Log.Error($"Could not save the battery history to {_historyStore.Path}.", ex);
         }
     }

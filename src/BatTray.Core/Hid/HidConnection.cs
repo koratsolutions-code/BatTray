@@ -7,6 +7,9 @@ namespace BatTray.Core.Hid;
 /// <summary>An open handle to one HID collection: feature, input and output report I/O.</summary>
 public sealed class HidConnection : IDisposable
 {
+    /// <summary>A healthy device takes an output report within milliseconds; a stuck one must not block the poll.</summary>
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(2);
+
     private readonly SafeFileHandle _handle;
     private readonly FileStream? _stream;
 
@@ -70,15 +73,24 @@ public sealed class HidConnection : IDisposable
         }
     }
 
-    /// <summary>Writes an output report (padded by the caller to the collection's output length).</summary>
+    /// <summary>
+    /// Writes an output report (padded by the caller to the collection's output length). Returns false when the
+    /// device rejects it or does not take it in time.
+    /// </summary>
     public async Task<bool> WriteAsync(byte[] report, CancellationToken ct)
     {
         if (_stream is null)
             throw new InvalidOperationException("Connection was not opened for reports.");
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(WriteTimeout);
         try
         {
-            await _stream.WriteAsync(report, ct);
+            await _stream.WriteAsync(report, cts.Token);
             return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
         }
         catch (IOException)
         {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BatTray.Core.Settings;
 
 namespace BatTray.Core.Estimation;
 
@@ -23,9 +24,12 @@ public sealed class EstimateStore
 
     public string Path { get; }
 
+    private bool _unreadable;
+
     /// <summary>Returns the saved estimates, or none when the file is missing or unreadable.</summary>
     public IReadOnlyList<BatteryEstimate> Load()
     {
+        _unreadable = false;
         try
         {
             if (!File.Exists(Path))
@@ -34,6 +38,7 @@ public sealed class EstimateStore
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            _unreadable = true;
             CoreDiagnostics.Write($"Estimates file unreadable ({ex.Message}); starting without estimates.");
             return [];
         }
@@ -45,6 +50,11 @@ public sealed class EstimateStore
         var directory = System.IO.Path.GetDirectoryName(Path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
+        if (_unreadable)
+        {
+            UnreadableFile.Keep(Path);
+            _unreadable = false;
+        }
         var temp = Path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(estimates, JsonOptions));
         File.Move(temp, Path, overwrite: true);

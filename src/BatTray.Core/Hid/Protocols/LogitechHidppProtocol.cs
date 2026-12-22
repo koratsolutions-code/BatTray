@@ -53,10 +53,35 @@ public sealed class LogitechHidppProtocol : IHidBatteryProtocol
         (3778, 40), (3751, 30), (3717, 20), (3671, 10), (3646, 5), (3579, 2), (3500, 0),
     ];
 
+    /// <summary>
+    /// Wireless Logitech products BatTray may query. Anything else with Logitech's vendor id (wired keyboards, wheels,
+    /// webcams, unknown receivers…) is never written to, even when it exposes HID++ collections.
+    /// Product ids from libratbag's device files (MIT), the USB ID repository, and the ids published by the Linux HID
+    /// drivers, Solaar and HeadsetControl.
+    /// </summary>
+    public static readonly IReadOnlySet<ushort> ProductIds = new HashSet<ushort>
+    {
+        // Receivers: 27 MHz and early 2.4 GHz.
+        0xC517, 0xC518, 0xC51A, 0xC51B, 0xC521, 0xC525, 0xC526,
+        // Receivers: Unifying, Nano and the G700's.
+        0xC52B, 0xC52E, 0xC52F, 0xC531, 0xC532, 0xC534, 0xC535, 0xC537,
+        // Receivers: Lightspeed, POWERPLAY, Bolt and the PRO X3 SUPERSTRIKE dongle.
+        0xC539, 0xC53A, 0xC53D, 0xC53F, 0xC541, 0xC543, 0xC545, 0xC547, 0xC548, 0xC54D, HidppChannel.SuperstrikeDongle,
+        // Wireless mice while plugged in: G700, G700s, G900, G403, G903, G703, G PRO, MX Vertical, G502 Lightspeed,
+        // G703 / G903 HERO, PRO X Superlight, G502 X PLUS, G705, G303 Shroud, G502 X, PRO 2, PRO X Superlight 2.
+        0xC06B, 0xC07C, 0xC081, 0xC082, 0xC086, 0xC087, 0xC088, 0xC08A, 0xC08D,
+        0xC090, 0xC091, 0xC094, 0xC095, 0xC096, 0xC097, 0xC098, 0xC09A, 0xC09B,
+        // Wireless keyboards while plugged in: G915, G915 TKL.
+        0xC33E, 0xC343,
+        // Headsets: G933, G633, G533, G935, G635, G PRO X family, G733, G535.
+        0x0A5B, 0x0A5C, 0x0A66, 0x0A87, 0x0A89, 0x0AA7, 0x0AAA, 0x0ABA, 0x0AFB, 0x0AB5, 0x0AFE, 0x0AC4,
+    };
+
     public string Name => "Logitech HID++";
 
     public bool CanHandle(HidReceiver receiver) =>
-        receiver.VendorId == LogitechVendorId && HidppChannel.FindCollections(receiver) is not null;
+        receiver.VendorId == LogitechVendorId && ProductIds.Contains(receiver.ProductId) &&
+        HidppChannel.FindCollections(receiver) is not null;
 
     public async Task<IReadOnlyList<HidBatteryReading>> ReadAsync(HidReceiver receiver, CancellationToken cancellationToken)
     {

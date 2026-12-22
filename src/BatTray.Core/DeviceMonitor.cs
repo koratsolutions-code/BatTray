@@ -12,19 +12,27 @@ public sealed class DeviceMonitor : IDisposable
     /// <summary>Delay applied after a provider signals a change, so bursts of events cause a single refresh.</summary>
     private static readonly TimeSpan ChangeDebounce = TimeSpan.FromMilliseconds(500);
 
-    private readonly IReadOnlyList<IBatteryProvider> _providers;
+    /// <summary>A poll waits at most this long for one provider; the others are reported without it.</summary>
+    private static readonly TimeSpan DefaultProviderTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>A provider that is still busy keeps its last devices for this long.</summary>
+    private static readonly TimeSpan KeepLastFor = TimeSpan.FromMinutes(5);
+
+    private readonly IReadOnlyList<ProviderSlot> _providers;
     private readonly TimeSpan _interval;
+    private readonly TimeSpan _providerTimeout;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private IReadOnlyList<Device> _devices = [];
 
-    public DeviceMonitor(IEnumerable<IBatteryProvider> providers, TimeSpan interval)
+    public DeviceMonitor(IEnumerable<IBatteryProvider> providers, TimeSpan interval, TimeSpan? providerTimeout = null)
     {
-        _providers = providers.ToList();
+        _providers = providers.Select(p => new ProviderSlot(p)).ToList();
         _interval = interval;
-        foreach (var provider in _providers)
-            provider.Changed += OnProviderChanged;
+        _providerTimeout = providerTimeout ?? DefaultProviderTimeout;
+        foreach (var slot in _providers)
+            slot.Provider.Changed += OnProviderChanged;
     }
 
     public event EventHandler<IReadOnlyList<Device>>? DevicesChanged;
@@ -34,7 +42,12 @@ public sealed class DeviceMonitor : IDisposable
 
     public IReadOnlyList<Device> Devices => _devices;
 
-    public void Start() => _ = RunAsync(_cts.Token);
+    /// <summary>Starts polling on the thread pool, so slow device scans never run on the caller's (UI) thread.</summary>
+    public void Start()
+    {
+        var token = _cts.Token;
+        _ = Task.Run(() => RunAsync(token), CancellationToken.None);
+    }
 
     /// <summary>Asks the background loop to refresh as soon as possible.</summary>
     public void RequestRefresh()
@@ -53,8 +66,17 @@ public sealed class DeviceMonitor : IDisposable
 
             if (!merged.SequenceEqual(_devices))
             {
+                var previous = _devices;
                 _devices = merged;
-                DevicesChanged?.Invoke(this, merged);
+                try
+                {
+                    DevicesChanged?.Invoke(this, merged);
+                }
+                catch
+                {
+                    _devices = previous; // nobody got the new list: report it again on the next poll
+                    throw;
+                }
             }
         }
         finally
@@ -111,11 +133,37 @@ public sealed class DeviceMonitor : IDisposable
 
     private void OnProviderChanged(object? sender, EventArgs e) => RequestRefresh();
 
-    private async Task<IReadOnlyList<Device>> QueryAsync(IBatteryProvider provider, CancellationToken ct)
+    /// <summary>
+    /// Asks one provider for its devices, waiting at most the provider timeout. A provider that is still busy is
+    /// left running (never asked twice at once) and its last devices are used meanwhile; it is asked to cancel
+    /// after four timeouts. A late answer triggers another refresh, which picks it up.
+    /// </summary>
+    private async Task<IReadOnlyList<Device>> QueryAsync(ProviderSlot slot, CancellationToken ct)
     {
         try
         {
-            return await provider.GetDevicesAsync(ct);
+            if (slot.Running is null)
+            {
+                slot.Running = Task.Run(() => RunProviderAsync(slot.Provider, ct), ct);
+                if (await Task.WhenAny(slot.Running, Task.Delay(_providerTimeout, ct)) != slot.Running)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    _ = slot.Running.ContinueWith(_ => RequestRefresh(), CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    ProviderFailed?.Invoke(this, (slot.Provider,
+                        new TimeoutException($"No answer within {_providerTimeout.TotalSeconds:0.#} s; the other devices are not waiting for it.")));
+                }
+            }
+
+            if (!slot.Running.IsCompleted)
+                return DateTimeOffset.UtcNow - slot.LastAnswer <= KeepLastFor ? slot.LastDevices : [];
+
+            var finished = slot.Running;
+            slot.Running = null;
+            slot.LastDevices = [];
+            slot.LastDevices = await finished;
+            slot.LastAnswer = DateTimeOffset.UtcNow;
+            return slot.LastDevices;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -123,9 +171,16 @@ public sealed class DeviceMonitor : IDisposable
         }
         catch (Exception ex)
         {
-            ProviderFailed?.Invoke(this, (provider, ex));
+            ProviderFailed?.Invoke(this, (slot.Provider, ex));
             return [];
         }
+    }
+
+    private async Task<IReadOnlyList<Device>> RunProviderAsync(IBatteryProvider provider, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(_providerTimeout * 4);
+        return await provider.GetDevicesAsync(limit.Token);
     }
 
     private async Task RunAsync(CancellationToken ct)
@@ -134,7 +189,15 @@ public sealed class DeviceMonitor : IDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                await RefreshAsync(ct);
+                try
+                {
+                    await RefreshAsync(ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    // One bad refresh must never end the polling for good.
+                    CoreDiagnostics.Write($"Refresh failed; trying again on the next poll: {ex}");
+                }
 
                 var woken = await _wake.WaitAsync(_interval, ct);
                 if (woken)
@@ -152,9 +215,18 @@ public sealed class DeviceMonitor : IDisposable
 
     public void Dispose()
     {
-        foreach (var provider in _providers)
-            provider.Changed -= OnProviderChanged;
+        foreach (var slot in _providers)
+            slot.Provider.Changed -= OnProviderChanged;
         _cts.Cancel();
         _cts.Dispose();
+    }
+
+    /// <summary>A provider and its state between polls. Only touched while the refresh gate is held.</summary>
+    private sealed class ProviderSlot(IBatteryProvider provider)
+    {
+        public IBatteryProvider Provider { get; } = provider;
+        public Task<IReadOnlyList<Device>>? Running { get; set; }
+        public IReadOnlyList<Device> LastDevices { get; set; } = [];
+        public DateTimeOffset LastAnswer { get; set; }
     }
 }

@@ -55,6 +55,13 @@ public sealed class BatteryEstimator
     /// <summary>True when activity was recorded since the last <see cref="Snapshot"/> with <c>markSaved</c>.</summary>
     public bool IsDirty { get; private set; }
 
+    /// <summary>Asks for another save, after one that failed.</summary>
+    public void MarkDirty()
+    {
+        lock (_lock)
+            IsDirty = true;
+    }
+
     public IReadOnlyList<BatteryEstimate> Snapshot(bool markSaved = false)
     {
         lock (_lock)

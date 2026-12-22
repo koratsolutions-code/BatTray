@@ -205,17 +205,15 @@ Las estimaciones se guardan en `%AppData%\KoratSolutions\BatTray\estimates.json`
 
 
 ## Code signing policy (política de firma de código)
-Los instaladores se compilan desde el código de este repositorio con el [workflow Build](.github/workflows/build.yml)
-de GitHub Actions. La firma de código se está tramitando con SignPath Foundation; hasta que la aprueben, el
-instalador no está firmado.
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-(firma de código gratuita de SignPath.io, certificado de SignPath Foundation).
+Los instaladores de BatTray **aún no están firmados digitalmente**, por eso Windows puede mostrar un aviso al
+ejecutarlos. Cada release publica el SHA-256 de su instalador, y BatTray lo comprueba antes de instalar una
+actualización. Además, cada cambio se compila y se prueba de forma abierta con el
+[workflow Build](.github/workflows/build.yml) de GitHub Actions.
 
 - Autores y revisores: [Korat Solutions](https://github.com/koratsolutions-code)
 - Aprobadores: [Korat Solutions](https://github.com/koratsolutions-code)
 
-Todo cambio de fuera del equipo (pull requests) se revisa antes de integrarlo, y cada release firmada se aprueba a
+Todo cambio de fuera del equipo (pull requests) se revisa antes de integrarlo, y cada release se aprueba a
 mano.
 
 **Privacidad:** este programa no transfiere información a otros sistemas en red salvo que lo pida expresamente el
